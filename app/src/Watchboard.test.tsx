@@ -132,7 +132,7 @@ describe('Watchboard & Rip navigation rendering', () => {
     expect(htmlMoved).toContain('Retry')
     expect(htmlMoved).toContain('CoinGecko public API')
     expect(htmlMoved).toContain('<summary>Watch settings</summary>')
-    expect(htmlMoved).toContain('Inspect pools and holders')
+    expect(htmlMoved).toContain('Read the sounding')
     expect(htmlMoved).not.toContain('View price change')
   })
 })

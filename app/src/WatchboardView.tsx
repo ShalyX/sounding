@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import type { WatchboardViewProps } from './Watchboard'
 import { MintChange } from './MintChange'
 import { PushAlertControl } from './PushAlertControl'
@@ -86,15 +86,16 @@ export function WatchboardView(props: WatchboardViewProps) {
       <section className="ow-inspect" aria-label="Watch reading">
         {(!selected || visibleStage === 'list') ? <div className="ow-inspect-empty"><h2>{movement ? 'Start with what moved.' : 'Open a watch to inspect it.'}</h2></div> : <>
           <button className="ow-text ow-back" type="button" onClick={() => { lastMint.current = selected.mint; pendingFocus.current = 'row'; onSelectMint(null) }}>← Watchlist</button>
-          {visibleStage === 'evidence' ? <EvidenceBody key={selected.mint} mint={selected.mint} symbol={selected.symbol} id="ow-evidence" close={() => { pendingFocus.current = 'evidence-button'; setStage('change') }} /> : <>
-            <header className="ow-inspect-head ow-arrive" key={selected.mint}><h2 id="selected-reading-title" tabIndex={-1} ref={changeTitle}>{selected.symbol}</h2><span>{selected.name}</span></header>
+          {visibleStage === 'evidence' ? <EvidenceBody key={`evidence-${selected.mint}`} mint={selected.mint} symbol={selected.symbol} id="ow-evidence" close={() => { pendingFocus.current = 'evidence-button'; setStage('change') }} /> : <Fragment key={`change-${selected.mint}`}>
+            <header className="ow-inspect-head ow-arrive"><h2 id="selected-reading-title" tabIndex={-1} ref={changeTitle}>{selected.symbol}</h2><span>{selected.name}</span></header>
             {(selected.status === 'stale' || selected.status === 'unavailable') && <p className="ow-error" role="status">{selected.status === 'stale' ? 'Stale quote. Showing the last known price.' : 'No quote available.'}</p>}
-            <MintChange key={selected.mint} watch={selected} embedded />
-            <button className="ow-cta" ref={evidenceButton} type="button" onClick={() => setStage('evidence')}>Inspect pools and holders <span aria-hidden="true">→</span></button>
-            <details className="ow-settings" key={selected.mint}><summary>Watch settings</summary><label htmlFor="ow-threshold">Price threshold</label><select id="ow-threshold" value={selected.thresholdPct} onChange={e => onThresholdChange(selected.mint, Number(e.target.value))}>{(rules.includes(selected.thresholdPct) ? rules : [...rules,selected.thresholdPct]).map(pct => <option key={pct} value={pct}>±{pct}%</option>)}</select><p className="ow-mint">Mint: <code>{selected.mint}</code></p>
+            <MintChange watch={selected} embedded />
+            <button className="ow-cta" ref={evidenceButton} type="button" onClick={() => setStage('evidence')}>Read the sounding <span aria-hidden="true">→</span></button>
+            <details className="ow-settings"><summary>Watch settings</summary><label htmlFor="ow-threshold">Price threshold</label><select id="ow-threshold" value={selected.thresholdPct} onChange={e => onThresholdChange(selected.mint, Number(e.target.value))}>{(rules.includes(selected.thresholdPct) ? rules : [...rules,selected.thresholdPct]).map(pct => <option key={pct} value={pct}>±{pct}%</option>)}</select><p className="ow-mint">Mint: <code>{selected.mint}</code></p>
               <div><button className="ow-text" type="button" disabled={!selected.latest || selected.status === 'stale' || selected.status === 'unavailable'} onClick={() => onResetBaseline(selected.mint)}>Reset baseline</button><button className="ow-text" type="button" onClick={() => { pendingFocus.current = 'add'; setStage('list'); onRemoveMint(selected.mint) }}>Remove watch</button></div>
+              {props.renderWatchAlertSettings?.(selected)}
             </details>
-          </>}
+          </Fragment>}
         </>}
       </section>
     </div>}

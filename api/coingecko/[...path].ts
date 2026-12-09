@@ -89,6 +89,50 @@ function resolveAllowedRequest(subpath: string, inputParams: URLSearchParams): A
     return { ok: true, upstreamPath: subpath, searchParams: new URLSearchParams(holders ? { holders: '10' } : {}) }
   }
 
+  const tokenInfo = /^onchain\/networks\/solana\/tokens\/([^/]+)\/info$/.exec(subpath)
+  if (tokenInfo) {
+    const mint = tokenInfo[1] ?? ''
+    if (!SOLANA_MINT_RE.test(mint)) {
+      return { ok: false, status: 400, error: 'Invalid Solana mint address.', code: 'invalid_mint' }
+    }
+    for (const _ of inputParams.keys()) {
+      return { ok: false, status: 400, error: 'Query parameters are not allowed on token info.', code: 'invalid_query' }
+    }
+    return { ok: true, upstreamPath: `onchain/networks/solana/tokens/${mint}/info`, searchParams: new URLSearchParams() }
+  }
+
+  const ohlcvDay = /^onchain\/networks\/solana\/tokens\/([^/]+)\/ohlcv\/day$/.exec(subpath)
+  if (ohlcvDay) {
+    const mint = ohlcvDay[1] ?? ''
+    if (!SOLANA_MINT_RE.test(mint)) {
+      return { ok: false, status: 400, error: 'Invalid Solana mint address.', code: 'invalid_mint' }
+    }
+    const seen = new Set<string>()
+    for (const [key, value] of inputParams.entries()) {
+      if (seen.has(key)) {
+        return { ok: false, status: 400, error: `Duplicate query parameter: ${key}.`, code: 'invalid_query' }
+      }
+      seen.add(key)
+      const valid =
+        (key === 'aggregate' && value === '1') ||
+        (key === 'limit' && value === '7') ||
+        (key === 'currency' && value === 'usd')
+      if (!valid) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Only 7-day daily USD OHLCV (aggregate=1, limit=7, currency=usd) is supported.',
+          code: 'invalid_query',
+        }
+      }
+    }
+    return {
+      ok: true,
+      upstreamPath: `onchain/networks/solana/tokens/${mint}/ohlcv/day`,
+      searchParams: new URLSearchParams({ aggregate: '1', limit: '7', currency: 'usd' }),
+    }
+  }
+
   if (subpath === 'ping') {
     for (const _ of inputParams.keys()) {
       return { ok: false, status: 400, error: 'Query parameters are not allowed on /ping.', code: 'invalid_query' }

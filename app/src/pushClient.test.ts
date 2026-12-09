@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  consumeCarriedStructuralAlertFromUrl,
   disablePushAlerts,
   enablePushAlerts,
   getOrCreateBrowserToken,
   inspectPushState,
+  serializeWatchesForPush,
   syncPushWatches,
   type PushEnvAdapter,
 } from './pushClient'
+import type { NonPriceWatchRule } from './nonPriceWatchRules'
 import type { WatchEntry } from './watchboardModel'
 
 const ACT_MINT = 'GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump'
+const POOL_A = '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2'
 const VAPID_PUBLIC = 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE'
 
 function makeStorage(): Storage {
@@ -190,5 +194,119 @@ describe('pushClient lifecycle and states', () => {
     const off = await disablePushAlerts(VAPID_PUBLIC, 20, adapter)
     expect(off.kind).toBe('off')
     expect(requests[2]?.method).toBe('DELETE')
+  })
+
+  it('serializes mixed price and non-price rules and blocks over-limit partial-list sync', async () => {
+    const storage = makeStorage()
+    const sw = makeMockSw({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/mock-endpoint',
+      toJSON: () => ({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/mock-endpoint',
+        expirationTime: null,
+        keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' },
+      }),
+    } as unknown as PushSubscription)
+    const fetchImpl = vi.fn<typeof fetch>()
+
+    const watch = makeWatch()
+    const nonPriceRules: NonPriceWatchRule[] = [
+      {
+        ruleId: `${ACT_MINT}:pool_reserve:${POOL_A}`,
+        metric: 'pool_reserve',
+        mint: ACT_MINT,
+        coinId: 'act-i-the-ai-prophecy',
+        symbol: 'ACT',
+        name: 'Act I',
+        poolAddress: POOL_A,
+        poolName: 'ACT / SOL',
+        direction: 'drop',
+        thresholdPct: 20,
+        baseline: { reserveUsd: 100_000, observedAt: '2026-12-09T10:00:00.000Z', upstreamUpdatedAt: null },
+      },
+      {
+        ruleId: `${ACT_MINT}:holder_concentration:above`,
+        metric: 'holder_concentration',
+        mint: ACT_MINT,
+        coinId: 'act-i-the-ai-prophecy',
+        symbol: 'ACT',
+        name: 'Act I',
+        direction: 'above',
+        thresholdPct: 60,
+        baseline: null,
+      },
+      {
+        ruleId: `${ACT_MINT}:volume_spike`,
+        metric: 'volume_spike',
+        mint: ACT_MINT,
+        coinId: 'act-i-the-ai-prophecy',
+        symbol: 'ACT',
+        name: 'Act I',
+        thresholdMultiplier: 3,
+      },
+    ]
+
+    const serialized = serializeWatchesForPush([watch], nonPriceRules)
+    expect(serialized).toHaveLength(4)
+    expect(serialized.map((r) => ('metric' in r ? r.metric : 'price_pct'))).toEqual([
+      'price_pct',
+      'pool_reserve',
+      'holder_concentration',
+      'volume_spike',
+    ])
+
+    // Over-limit (> 20 combined rules) must NOT silently slice and sync a partial list
+    const manyRules: NonPriceWatchRule[] = Array.from({ length: 20 }, (_, i) => ({
+      ruleId: `${ACT_MINT}:volume_spike:${i}`,
+      metric: 'volume_spike' as const,
+      mint: ACT_MINT,
+      coinId: 'act-i-the-ai-prophecy',
+      symbol: 'ACT',
+      name: 'Act I',
+      thresholdMultiplier: 2 + i,
+    }))
+    const adapter: PushEnvAdapter = {
+      storage,
+      isSecureContext: true,
+      hasPushManager: true,
+      serviceWorker: sw.container,
+      notification: { permission: 'granted', requestPermission: vi.fn(async (): Promise<NotificationPermission> => 'granted') },
+      fetchImpl,
+    }
+
+    const overSync = await syncPushWatches([watch], adapter, manyRules, 20)
+    expect(overSync.ok).toBe(false)
+    expect(overSync.overLimit).toBe(true)
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    const overEnable = await enablePushAlerts([watch], VAPID_PUBLIC, 20, adapter, manyRules)
+    expect(overEnable.kind).toBe('error')
+    expect(overEnable.message).toContain('20')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('parses and strips carried structural alert measurement from cold-open URL without faking zero', () => {
+    const replaceState = vi.fn()
+    const encoded = encodeURIComponent(JSON.stringify({
+      ruleId: `${ACT_MINT}:holder_concentration:above`,
+      metric: 'holder_concentration',
+      mint: ACT_MINT,
+      symbol: 'ACT',
+      direction: 'above',
+      thresholdPct: 60,
+      before: { value: 55, unit: 'pct', observedAt: '2026-12-09T10:00:00.000Z', upstreamUpdatedAt: '2026-12-09T09:55:00.000Z' },
+      after: { value: 62.5, unit: 'pct', observedAt: '2026-12-09T10:05:00.000Z', upstreamUpdatedAt: '2026-12-09T10:04:00.000Z' },
+      time: '2026-12-09T10:04:00.000Z',
+    }))
+    const parsed = consumeCarriedStructuralAlertFromUrl(
+      { pathname: '/', search: `?push_alert=${encoded}`, hash: `#/watch/${ACT_MINT}` },
+      { replaceState },
+    )
+    expect(parsed).toMatchObject({
+      metric: 'holder_concentration',
+      mint: ACT_MINT,
+      before: { value: 55, unit: 'pct' },
+      after: { value: 62.5, unit: 'pct' },
+    })
+    expect(replaceState).toHaveBeenCalledWith(null, '', `/#/watch/${ACT_MINT}`)
   })
 })

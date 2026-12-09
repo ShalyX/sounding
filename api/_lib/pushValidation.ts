@@ -1,8 +1,33 @@
 import { createECDH, createHash, timingSafeEqual } from 'node:crypto'
+import type {
+  HolderConcentrationDirection,
+  NormalizedIncomingWatchRule,
+  PoolReserveDirection,
+  WatchHolderConcentrationSnapshot,
+  WatchMetric,
+  WatchPoolReserveSnapshot,
+  WatchPriceSnapshot,
+  WatchVolumeBaselineSnapshot,
+  WatchVolumeLatestSnapshot,
+} from './pushTypes.js'
+
+export type {
+  HolderConcentrationDirection,
+  IncomingWatchRule,
+  NormalizedIncomingWatchRule,
+  PoolReserveDirection,
+  WatchHolderConcentrationSnapshot,
+  WatchMetric,
+  WatchPoolReserveSnapshot,
+  WatchPriceSnapshot,
+  WatchVolumeBaselineSnapshot,
+  WatchVolumeLatestSnapshot,
+} from './pushTypes.js'
 
 export const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const COINGECKO_ID_RE = /^[a-z0-9][a-z0-9-]{0,127}$/
 export const BROWSER_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/
+export const RULE_ID_RE = /^[A-Za-z0-9:_-]{1,128}$/
 export const MAX_WATCHES_PER_SUBSCRIPTION = 20
 export const MAX_PUSH_BODY_BYTES = 32 * 1024
 export const MAX_ENDPOINT_LENGTH = 2048
@@ -33,22 +58,6 @@ export interface ValidatedPushSubscription {
   endpoint: string
   expirationTime: number | null
   keys: PushSubscriptionKeys
-}
-
-export interface WatchPriceSnapshot {
-  priceUsd: number
-  observedAt: string
-  upstreamUpdatedAt: string | null
-}
-
-export interface IncomingWatchRule {
-  mint: string
-  coinId: string | null
-  symbol: string
-  name: string
-  thresholdPct: number
-  baseline: WatchPriceSnapshot | null
-  latest: WatchPriceSnapshot | null
 }
 
 export interface EndpointValidationOptions {
@@ -192,20 +201,23 @@ function normalizeIsoTimestamp(value: unknown): string | null {
   return new Date(ms).toISOString()
 }
 
-function validateSnapshot(raw: unknown): WatchPriceSnapshot | null | 'invalid' {
+function validateOptionalUpstreamTimestamp(value: unknown): string | null | 'invalid' {
+  if (value === null || value === undefined) return null
+  const normalized = normalizeIsoTimestamp(value)
+  return normalized ?? 'invalid'
+}
+
+function validatePriceSnapshot(raw: unknown): WatchPriceSnapshot | null | 'invalid' {
   if (raw === null || raw === undefined) return null
-  if (typeof raw !== 'object') return 'invalid'
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid'
   const obj = raw as Record<string, unknown>
   if (typeof obj.priceUsd !== 'number' || !Number.isFinite(obj.priceUsd) || obj.priceUsd <= 0) {
     return 'invalid'
   }
   const observedAt = normalizeIsoTimestamp(obj.observedAt)
   if (!observedAt) return 'invalid'
-  let upstreamUpdatedAt: string | null = null
-  if (obj.upstreamUpdatedAt !== null && obj.upstreamUpdatedAt !== undefined) {
-    upstreamUpdatedAt = normalizeIsoTimestamp(obj.upstreamUpdatedAt)
-    if (!upstreamUpdatedAt) return 'invalid'
-  }
+  const upstreamUpdatedAt = validateOptionalUpstreamTimestamp(obj.upstreamUpdatedAt)
+  if (upstreamUpdatedAt === 'invalid') return 'invalid'
   return {
     priceUsd: obj.priceUsd,
     observedAt,
@@ -213,38 +225,148 @@ function validateSnapshot(raw: unknown): WatchPriceSnapshot | null | 'invalid' {
   }
 }
 
+function validatePoolReserveSnapshot(
+  raw: unknown,
+  opts: { allowZero: boolean },
+): WatchPoolReserveSnapshot | null | 'invalid' {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid'
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.reserveUsd !== 'number' || !Number.isFinite(obj.reserveUsd)) {
+    return 'invalid'
+  }
+  if (opts.allowZero ? obj.reserveUsd < 0 : obj.reserveUsd <= 0) {
+    return 'invalid'
+  }
+  const observedAt = normalizeIsoTimestamp(obj.observedAt)
+  if (!observedAt) return 'invalid'
+  const upstreamUpdatedAt = validateOptionalUpstreamTimestamp(obj.upstreamUpdatedAt)
+  if (upstreamUpdatedAt === 'invalid') return 'invalid'
+  return {
+    reserveUsd: obj.reserveUsd,
+    observedAt,
+    upstreamUpdatedAt,
+  }
+}
+
+function validateHolderConcentrationSnapshot(raw: unknown): WatchHolderConcentrationSnapshot | null | 'invalid' {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid'
+  const obj = raw as Record<string, unknown>
+  if (
+    typeof obj.top10SharePct !== 'number' ||
+    !Number.isFinite(obj.top10SharePct) ||
+    obj.top10SharePct < 0 ||
+    obj.top10SharePct > 100
+  ) {
+    return 'invalid'
+  }
+  const observedAt = normalizeIsoTimestamp(obj.observedAt)
+  if (!observedAt) return 'invalid'
+  const upstreamUpdatedAt = validateOptionalUpstreamTimestamp(obj.upstreamUpdatedAt)
+  if (upstreamUpdatedAt === 'invalid') return 'invalid'
+  return {
+    top10SharePct: obj.top10SharePct,
+    observedAt,
+    upstreamUpdatedAt,
+  }
+}
+
+function validateVolumeBaselineSnapshot(raw: unknown): WatchVolumeBaselineSnapshot | null | 'invalid' {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid'
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.avg7dVolumeUsd !== 'number' || !Number.isFinite(obj.avg7dVolumeUsd) || obj.avg7dVolumeUsd <= 0) {
+    return 'invalid'
+  }
+  const windowStartAt = normalizeIsoTimestamp(obj.windowStartAt)
+  const windowEndAt = normalizeIsoTimestamp(obj.windowEndAt)
+  const observedAt = normalizeIsoTimestamp(obj.observedAt)
+  if (!windowStartAt || !windowEndAt || !observedAt) return 'invalid'
+  return {
+    avg7dVolumeUsd: obj.avg7dVolumeUsd,
+    windowStartAt,
+    windowEndAt,
+    observedAt,
+  }
+}
+
+function validateVolumeLatestSnapshot(raw: unknown): WatchVolumeLatestSnapshot | null | 'invalid' {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid'
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.volumeUsd !== 'number' || !Number.isFinite(obj.volumeUsd) || obj.volumeUsd < 0) {
+    return 'invalid'
+  }
+  const candleStartAt = normalizeIsoTimestamp(obj.candleStartAt)
+  const candleEndAt = normalizeIsoTimestamp(obj.candleEndAt)
+  const observedAt = normalizeIsoTimestamp(obj.observedAt)
+  if (!candleStartAt || !candleEndAt || !observedAt) return 'invalid'
+  return {
+    volumeUsd: obj.volumeUsd,
+    candleStartAt,
+    candleEndAt,
+    observedAt,
+  }
+}
+
 function clampThreshold(value: number): number {
   return Math.min(500, Math.max(0.01, Math.round(value * 100) / 100))
 }
 
+function clampHolderThreshold(value: number): number {
+  return Math.min(100, Math.max(0.01, Math.round(value * 100) / 100))
+}
+
+function clampMultiplier(value: number): number {
+  return Math.min(1000, Math.max(1.01, Math.round(value * 100) / 100))
+}
+
+function validateOptionalRuleId(rawRuleId: unknown, fallback: string): string | null {
+  if (rawRuleId === undefined || rawRuleId === null) return fallback
+  if (typeof rawRuleId !== 'string') return null
+  const trimmed = rawRuleId.trim()
+  if (!RULE_ID_RE.test(trimmed)) return null
+  return trimmed
+}
+
 export function validateWatchRules(
   raw: unknown,
-): { ok: true; rules: IncomingWatchRule[] } | { ok: false; error: string; code: string } {
+): { ok: true; rules: NormalizedIncomingWatchRule[] } | { ok: false; error: string; code: string } {
   if (!Array.isArray(raw)) {
     return { ok: false, error: 'watches must be an array.', code: 'invalid_watches' }
   }
   if (raw.length > MAX_WATCHES_PER_SUBSCRIPTION) {
     return {
       ok: false,
-      error: `At most ${MAX_WATCHES_PER_SUBSCRIPTION} watched tokens may be synced per browser.`,
+      error: `At most ${MAX_WATCHES_PER_SUBSCRIPTION} watched rules may be synced per browser.`,
       code: 'too_many_watches',
     }
   }
 
   const seen = new Set<string>()
-  const rules: IncomingWatchRule[] = []
+  const rules: NormalizedIncomingWatchRule[] = []
 
   for (const item of raw) {
-    if (!item || typeof item !== 'object') {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
       return { ok: false, error: 'Each watch entry must be an object.', code: 'invalid_watch_entry' }
     }
     const obj = item as Record<string, unknown>
+    const rawMetric = obj.metric === undefined || obj.metric === null ? 'price_pct' : obj.metric
+    if (
+      rawMetric !== 'price_pct' &&
+      rawMetric !== 'pool_reserve' &&
+      rawMetric !== 'holder_concentration' &&
+      rawMetric !== 'volume_spike'
+    ) {
+      return { ok: false, error: 'Unsupported watch rule metric.', code: 'invalid_metric' }
+    }
+    const metric: WatchMetric = rawMetric
+
     const mint = typeof obj.mint === 'string' ? obj.mint.trim() : ''
     if (!SOLANA_MINT_RE.test(mint)) {
       return { ok: false, error: 'Invalid Solana mint address in watches.', code: 'invalid_mint' }
     }
-    if (seen.has(mint)) continue
-    seen.add(mint)
 
     let coinId: string | null = null
     if (typeof obj.coinId === 'string' && obj.coinId.trim()) {
@@ -261,22 +383,165 @@ export function validateWatchRules(
       return { ok: false, error: 'Watch symbol and name are required.', code: 'invalid_watch_entry' }
     }
 
-    if (typeof obj.thresholdPct !== 'number' || !Number.isFinite(obj.thresholdPct) || obj.thresholdPct <= 0) {
-      return { ok: false, error: 'Watch thresholdPct must be a positive number.', code: 'invalid_threshold' }
+    if (metric === 'price_pct') {
+      const ruleId = validateOptionalRuleId(obj.ruleId, `${mint}:price_pct`)
+      if (!ruleId) {
+        return { ok: false, error: 'Invalid ruleId in watches.', code: 'invalid_rule_id' }
+      }
+      if (typeof obj.thresholdPct !== 'number' || !Number.isFinite(obj.thresholdPct) || obj.thresholdPct <= 0) {
+        return { ok: false, error: 'Watch thresholdPct must be a positive number.', code: 'invalid_threshold' }
+      }
+      const baseline = validatePriceSnapshot(obj.baseline)
+      const latest = validatePriceSnapshot(obj.latest)
+      if (baseline === 'invalid' || latest === 'invalid') {
+        return { ok: false, error: 'Invalid price snapshot in watches.', code: 'invalid_snapshot' }
+      }
+      if (seen.has(ruleId)) continue
+      seen.add(ruleId)
+      rules.push({
+        ruleId,
+        metric: 'price_pct',
+        mint,
+        coinId,
+        symbol,
+        name,
+        thresholdPct: clampThreshold(obj.thresholdPct),
+        baseline,
+        latest,
+      })
+      continue
     }
 
-    const baseline = validateSnapshot(obj.baseline)
-    const latest = validateSnapshot(obj.latest)
+    if (metric === 'pool_reserve') {
+      const poolAddress = typeof obj.poolAddress === 'string' ? obj.poolAddress.trim() : ''
+      if (!SOLANA_MINT_RE.test(poolAddress)) {
+        return {
+          ok: false,
+          error: 'Valid exact poolAddress is required for pool_reserve watches.',
+          code: 'invalid_pool_address',
+        }
+      }
+      const rawDirection = obj.direction === undefined || obj.direction === null ? 'both' : obj.direction
+      if (rawDirection !== 'both' && rawDirection !== 'drop' && rawDirection !== 'rise') {
+        return {
+          ok: false,
+          error: 'pool_reserve direction must be both, drop, or rise.',
+          code: 'invalid_direction',
+        }
+      }
+      const direction: PoolReserveDirection = rawDirection
+      const ruleId = validateOptionalRuleId(obj.ruleId, `${mint}:pool_reserve:${poolAddress}`)
+      if (!ruleId) {
+        return { ok: false, error: 'Invalid ruleId in watches.', code: 'invalid_rule_id' }
+      }
+      if (typeof obj.thresholdPct !== 'number' || !Number.isFinite(obj.thresholdPct) || obj.thresholdPct <= 0) {
+        return { ok: false, error: 'Watch thresholdPct must be a positive number.', code: 'invalid_threshold' }
+      }
+      const baseline = validatePoolReserveSnapshot(obj.baseline, { allowZero: false })
+      const latest = validatePoolReserveSnapshot(obj.latest, { allowZero: true })
+      if (baseline === 'invalid' || latest === 'invalid') {
+        return { ok: false, error: 'Invalid pool reserve snapshot in watches.', code: 'invalid_snapshot' }
+      }
+      const poolName =
+        typeof obj.poolName === 'string' && obj.poolName.trim() ? obj.poolName.trim().slice(0, 80) : null
+      if (seen.has(ruleId)) continue
+      seen.add(ruleId)
+      rules.push({
+        ruleId,
+        metric: 'pool_reserve',
+        mint,
+        coinId,
+        symbol,
+        name,
+        poolAddress,
+        poolName,
+        direction,
+        thresholdPct: clampThreshold(obj.thresholdPct),
+        baseline,
+        latest,
+      })
+      continue
+    }
+
+    if (metric === 'holder_concentration') {
+      const rawDirection = obj.direction === undefined || obj.direction === null ? 'above' : obj.direction
+      if (rawDirection !== 'above' && rawDirection !== 'below') {
+        return {
+          ok: false,
+          error: 'holder_concentration direction must be above or below.',
+          code: 'invalid_direction',
+        }
+      }
+      const direction: HolderConcentrationDirection = rawDirection
+      const ruleId = validateOptionalRuleId(obj.ruleId, `${mint}:holder_concentration:${direction}`)
+      if (!ruleId) {
+        return { ok: false, error: 'Invalid ruleId in watches.', code: 'invalid_rule_id' }
+      }
+      if (
+        typeof obj.thresholdPct !== 'number' ||
+        !Number.isFinite(obj.thresholdPct) ||
+        obj.thresholdPct <= 0 ||
+        obj.thresholdPct > 100
+      ) {
+        return {
+          ok: false,
+          error: 'holder_concentration thresholdPct must be between 0.01 and 100.',
+          code: 'invalid_threshold',
+        }
+      }
+      const baseline = validateHolderConcentrationSnapshot(obj.baseline)
+      const latest = validateHolderConcentrationSnapshot(obj.latest)
+      if (baseline === 'invalid' || latest === 'invalid') {
+        return { ok: false, error: 'Invalid holder concentration snapshot in watches.', code: 'invalid_snapshot' }
+      }
+      if (seen.has(ruleId)) continue
+      seen.add(ruleId)
+      rules.push({
+        ruleId,
+        metric: 'holder_concentration',
+        mint,
+        coinId,
+        symbol,
+        name,
+        direction,
+        thresholdPct: clampHolderThreshold(obj.thresholdPct),
+        baseline,
+        latest,
+      })
+      continue
+    }
+
+    const ruleId = validateOptionalRuleId(obj.ruleId, `${mint}:volume_spike`)
+    if (!ruleId) {
+      return { ok: false, error: 'Invalid ruleId in watches.', code: 'invalid_rule_id' }
+    }
+    if (
+      typeof obj.thresholdMultiplier !== 'number' ||
+      !Number.isFinite(obj.thresholdMultiplier) ||
+      obj.thresholdMultiplier <= 1 ||
+      obj.thresholdMultiplier > 1000
+    ) {
+      return {
+        ok: false,
+        error: 'volume_spike thresholdMultiplier must be greater than 1 and at most 1000.',
+        code: 'invalid_threshold',
+      }
+    }
+    const baseline = validateVolumeBaselineSnapshot(obj.baseline)
+    const latest = validateVolumeLatestSnapshot(obj.latest)
     if (baseline === 'invalid' || latest === 'invalid') {
-      return { ok: false, error: 'Invalid price snapshot in watches.', code: 'invalid_snapshot' }
+      return { ok: false, error: 'Invalid volume spike snapshot in watches.', code: 'invalid_snapshot' }
     }
-
+    if (seen.has(ruleId)) continue
+    seen.add(ruleId)
     rules.push({
+      ruleId,
+      metric: 'volume_spike',
       mint,
       coinId,
       symbol,
       name,
-      thresholdPct: clampThreshold(obj.thresholdPct),
+      thresholdMultiplier: clampMultiplier(obj.thresholdMultiplier),
       baseline,
       latest,
     })

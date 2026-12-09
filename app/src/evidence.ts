@@ -1,7 +1,7 @@
 import { coingeckoClient } from './coingecko'
 import { isValidSolanaMint } from './watchboardModel'
 
-export interface PoolEvidence { address: string | null; name: string; reserve: number | null }
+export interface PoolEvidence { address: string | null; name: string; reserve: number | null; createdAt: string | null }
 export interface HolderEvidence { count: number; share: number | null; updatedAt: string | null }
 
 function obj(value: unknown): Record<string, unknown> {
@@ -20,7 +20,9 @@ export function parsePools(payload: unknown): PoolEvidence[] {
     const a = obj(obj(row).attributes)
     if (!Object.keys(a).length) throw new Error('Invalid pool record.')
     const address = typeof a.address === 'string' && isValidSolanaMint(a.address) ? a.address : null
-    return { name: typeof a.name === 'string' && a.name.trim() ? a.name.trim() : 'Unnamed pool', address, reserve: decimal(a.reserve_in_usd) }
+    const rawCreated = typeof a.pool_created_at === 'string' && a.pool_created_at.trim() ? a.pool_created_at.trim() : null
+    const createdAt = rawCreated && Number.isFinite(Date.parse(rawCreated)) ? rawCreated : null
+    return { name: typeof a.name === 'string' && a.name.trim() ? a.name.trim() : 'Unnamed pool', address, reserve: decimal(a.reserve_in_usd), createdAt }
   })
 }
 

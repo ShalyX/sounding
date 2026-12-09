@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CoingeckoProxyError, coingeckoClient } from './coingecko'
+import {
+  loadNonPriceRules,
+  removeNonPriceRule,
+  removeNonPriceRulesForMint,
+  saveNonPriceRules,
+  upsertNonPriceRule,
+  type NonPriceWatchRule,
+} from './nonPriceWatchRules'
+import { MAX_SYNCED_WATCHES } from './pushClient'
+import { StructuralAlertNotice, StructuralWatchSettings } from './StructuralWatchRules'
+import { useCarriedStructuralAlert } from './usePushAlerts'
 import { WatchboardView } from './WatchboardView'
 import {
   DEFAULT_THRESHOLD_PCT,
@@ -43,6 +54,7 @@ export interface WatchboardViewProps {
   onRemoveMint: (mint: string) => void
   onThresholdChange: (mint: string, thresholdPct: number) => void
   onResetBaseline: (mint: string) => void
+  renderWatchAlertSettings?: (watch: WatchEntry) => ReactNode
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -67,6 +79,10 @@ export function Watchboard({
   const [watches, setWatches] = useState<WatchEntry[]>(() =>
     typeof window !== 'undefined' ? loadWatches(window.localStorage) : [],
   )
+  const [nonPriceRules, setNonPriceRules] = useState<NonPriceWatchRule[]>(() =>
+    typeof window !== 'undefined' ? loadNonPriceRules(window.localStorage) : [],
+  )
+  const { alert: carriedAlert, dismissAlert } = useCarriedStructuralAlert(selectedMintFromHash)
   const watchesRef = useRef<WatchEntry[]>(watches)
   const refreshingRef = useRef(false)
   const lastRefreshAttempt = useRef(0)
@@ -89,6 +105,12 @@ export function Watchboard({
       saveWatches(window.localStorage, watches)
     }
   }, [watches])
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      saveNonPriceRules(window.localStorage, nonPriceRules)
+    }
+  }, [nonPriceRules])
 
   const refreshEntries = useCallback(async (targetEntries: WatchEntry[]) => {
     if (targetEntries.length === 0 || refreshingRef.current) return
@@ -231,6 +253,7 @@ export function Watchboard({
       }
       return remaining
     })
+    setNonPriceRules((prev) => removeNonPriceRulesForMint(prev, mint))
   }
 
   function handleThresholdChange(mint: string, nextThreshold: number) {
@@ -249,26 +272,44 @@ export function Watchboard({
       ? selectedMintFromHash
       : null
 
+  const totalRuleCount = watches.length + nonPriceRules.length
+
   return (
-    <WatchboardView
-      watches={watches}
-      selectedMint={selectedMintFromHash}
-      mintInput={mintInput}
-      addStatus={addStatus}
-      refreshState={refreshState}
-      headingRef={headingRef}
-      deepLinkMissingMint={deepLinkMissingMint}
-      onMintInputChange={(value) => {
-        setMintInput(value)
-        if (addStatus.kind !== 'idle') setAddStatus({ kind: 'idle' })
-      }}
-      onAddMint={() => void handleAddMint()}
-      onLoadSamples={() => void handleLoadSamples()}
-      onRefreshAll={handleRefreshAll}
-      onSelectMint={(mint) => onSelectMintHash(mint)}
-      onRemoveMint={handleRemoveMint}
-      onThresholdChange={handleThresholdChange}
-      onResetBaseline={handleResetBaseline}
-    />
+    <>
+      {carriedAlert && (
+        <StructuralAlertNotice alert={carriedAlert} onDismiss={dismissAlert} />
+      )}
+      <WatchboardView
+        watches={watches}
+        selectedMint={selectedMintFromHash}
+        mintInput={mintInput}
+        addStatus={addStatus}
+        refreshState={refreshState}
+        headingRef={headingRef}
+        deepLinkMissingMint={deepLinkMissingMint}
+        onMintInputChange={(value) => {
+          setMintInput(value)
+          if (addStatus.kind !== 'idle') setAddStatus({ kind: 'idle' })
+        }}
+        onAddMint={() => void handleAddMint()}
+        onLoadSamples={() => void handleLoadSamples()}
+        onRefreshAll={handleRefreshAll}
+        onSelectMint={(mint) => onSelectMintHash(mint)}
+        onRemoveMint={handleRemoveMint}
+        onThresholdChange={handleThresholdChange}
+        onResetBaseline={handleResetBaseline}
+        renderWatchAlertSettings={(watch) => (
+          <StructuralWatchSettings
+            key={watch.mint}
+            watch={watch}
+            rules={nonPriceRules.filter((r) => r.mint === watch.mint)}
+            totalRuleCount={totalRuleCount}
+            maxRules={MAX_SYNCED_WATCHES}
+            onSaveRule={(rule) => setNonPriceRules((prev) => upsertNonPriceRule(prev, rule))}
+            onRemoveRule={(ruleId) => setNonPriceRules((prev) => removeNonPriceRule(prev, ruleId))}
+          />
+        )}
+      />
+    </>
   )
 }
