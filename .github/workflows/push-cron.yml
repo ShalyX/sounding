@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tick:
+    if: ${{ vars.SOUNDING_CRON_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     env:

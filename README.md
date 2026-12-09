@@ -2,6 +2,8 @@
 
 **See what moved.** Sounding is a read-only watchlist for Solana tokens. Add a mint, set a threshold, and compare a fresh price with your baseline. Inspect pool reserves and top-holder concentration without leaving the watchlist.
 
+[Open Sounding](https://sounding-chi.vercel.app/)
+
 Built by Caraxes Labs for CoinGecko × Superteam Long Tail, Consumer Apps, during its December 2026 build window. The watch and alert flows, evidence view, proxy, and visual identity are original to Sounding. No trading, wallet connection, or signing.
 
 ## Try it

@@ -10,6 +10,8 @@ export default {
       url.pathname = `/api/coingecko/${endpoint}`
     }
     url.searchParams.delete('_endpoint')
+    // Vercel forwards the named rewrite capture as an additional query field.
+    url.searchParams.delete('endpoint')
     return GET(new Request(url, request))
   },
 }
