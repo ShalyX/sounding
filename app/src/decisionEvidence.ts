@@ -549,75 +549,97 @@ export function createDecisionEvidenceReader(options: DecisionEvidenceReaderOpti
     const forwardAbort = () => controller.abort()
     signal?.addEventListener('abort', forwardAbort, { once: true })
 
-    let response: Response
-    let dataSource: CoingeckoDataSource = 'unknown'
     try {
-      response = await fetchImpl(endpoint, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal: controller.signal,
-      })
-    } catch (error: unknown) {
-      if (signal?.aborted && !timedOut) {
-        throw isAbortError(error) ? error : new DOMException('Aborted', 'AbortError')
-      }
-      return classifyFailure(
-        new CoingeckoProxyError({
-          kind: 'proxy_unreachable',
-          endpoint,
-          userMessage: 'Not available — Coingecko proxy is unreachable.',
-          cause: error,
-        }),
-        endpoint,
-        new Date().toISOString(),
-      )
-    } finally {
-      clearTimeout(timeoutId)
-      signal?.removeEventListener('abort', forwardAbort)
-    }
-
-    const checkedAt = new Date().toISOString()
-    dataSource = parseDataSource(response.headers.get('x-sounding-data-source'))
-    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        return {
-          status: 'not_found',
-          data: null,
-          dataSource,
-          endpoint,
-          checkedAt,
-          httpStatus: 404,
-          errorKind: 'not_available',
-          message: 'Not found on CoinGecko for this Solana mint.',
+      let response: Response
+      let dataSource: CoingeckoDataSource = 'unknown'
+      try {
+        response = await fetchImpl(endpoint, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        })
+      } catch (error: unknown) {
+        if (signal?.aborted && !timedOut) {
+          throw isAbortError(error) ? error : new DOMException('Aborted', 'AbortError')
         }
+        return classifyFailure(
+          new CoingeckoProxyError({
+            kind: 'proxy_unreachable',
+            endpoint,
+            userMessage: 'Not available — Coingecko proxy is unreachable.',
+            cause: error,
+          }),
+          endpoint,
+          new Date().toISOString(),
+        )
       }
-      if (response.status === 401 || response.status === 403) {
+
+      const checkedAt = new Date().toISOString()
+      dataSource = parseDataSource(response.headers.get('x-sounding-data-source'))
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+
+      if (!response.ok) {
+        if (response.status === 404) {
+          return {
+            status: 'not_found',
+            data: null,
+            dataSource,
+            endpoint,
+            checkedAt,
+            httpStatus: 404,
+            errorKind: 'not_available',
+            message: 'Not found on CoinGecko for this Solana mint.',
+          }
+        }
+        if (response.status === 401 || response.status === 403) {
+          return {
+            status: 'not_available',
+            data: null,
+            dataSource,
+            endpoint,
+            checkedAt,
+            httpStatus: response.status,
+            errorKind: 'not_available',
+            message: 'Not available on this CoinGecko API tier.',
+          }
+        }
+        if (response.status === 429) {
+          return {
+            status: 'rate_limited',
+            data: null,
+            dataSource,
+            endpoint,
+            checkedAt,
+            httpStatus: 429,
+            errorKind: 'rate_limited',
+            message: 'CoinGecko API rate limit reached.',
+          }
+        }
+        if (response.status === 502 || response.status === 503 || response.status === 504 || !contentType.includes('application/json')) {
+          return {
+            status: 'error',
+            data: null,
+            dataSource,
+            endpoint,
+            checkedAt,
+            httpStatus: response.status,
+            errorKind: 'proxy_unreachable',
+            message: 'CoinGecko proxy or upstream unavailable.',
+          }
+        }
         return {
-          status: 'not_available',
+          status: 'error',
           data: null,
           dataSource,
           endpoint,
           checkedAt,
           httpStatus: response.status,
-          errorKind: 'not_available',
-          message: 'Not available on this CoinGecko API tier.',
+          errorKind: 'http_error',
+          message: `CoinGecko proxy returned HTTP ${response.status}.`,
         }
       }
-      if (response.status === 429) {
-        return {
-          status: 'rate_limited',
-          data: null,
-          dataSource,
-          endpoint,
-          checkedAt,
-          httpStatus: 429,
-          errorKind: 'rate_limited',
-          message: 'CoinGecko API rate limit reached.',
-        }
-      }
-      if (response.status === 502 || response.status === 503 || response.status === 504 || !contentType.includes('application/json')) {
+
+      if (!contentType.includes('application/json')) {
         return {
           status: 'error',
           data: null,
@@ -626,81 +648,62 @@ export function createDecisionEvidenceReader(options: DecisionEvidenceReaderOpti
           checkedAt,
           httpStatus: response.status,
           errorKind: 'proxy_unreachable',
-          message: 'CoinGecko proxy or upstream unavailable.',
+          message: 'Proxy returned non-JSON response.',
         }
       }
-      return {
-        status: 'error',
-        data: null,
-        dataSource,
-        endpoint,
-        checkedAt,
-        httpStatus: response.status,
-        errorKind: 'http_error',
-        message: `CoinGecko proxy returned HTTP ${response.status}.`,
-      }
-    }
 
-    if (!contentType.includes('application/json')) {
-      return {
-        status: 'error',
-        data: null,
-        dataSource,
-        endpoint,
-        checkedAt,
-        httpStatus: response.status,
-        errorKind: 'proxy_unreachable',
-        message: 'Proxy returned non-JSON response.',
-      }
-    }
-
-    let payload: unknown
-    try {
-      payload = await response.json()
-    } catch {
-      return {
-        status: 'error',
-        data: null,
-        dataSource,
-        endpoint,
-        checkedAt,
-        httpStatus: response.status,
-        errorKind: 'invalid_response',
-        message: 'CoinGecko proxy returned unreadable JSON.',
-      }
-    }
-
-    try {
-      const parsed = parse(payload)
-      const emptyMessage = isEmpty(parsed)
-      if (emptyMessage !== null) {
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
         return {
-          status: 'empty',
+          status: 'error',
+          data: null,
+          dataSource,
+          endpoint,
+          checkedAt,
+          httpStatus: response.status,
+          errorKind: 'invalid_response',
+          message: 'CoinGecko proxy returned unreadable JSON.',
+        }
+      }
+
+      try {
+        const parsed = parse(payload)
+        const emptyMessage = isEmpty(parsed)
+        if (emptyMessage !== null) {
+          return {
+            status: 'empty',
+            data: parsed,
+            dataSource,
+            endpoint,
+            checkedAt,
+            message: emptyMessage,
+          }
+        }
+        return {
+          status: 'ready',
           data: parsed,
           dataSource,
           endpoint,
           checkedAt,
-          message: emptyMessage,
+        }
+      } catch (error: unknown) {
+        if (signal?.aborted && !timedOut) throw new DOMException('Aborted', 'AbortError')
+        return {
+          status: 'error',
+          data: null,
+          dataSource,
+          endpoint,
+          checkedAt,
+          httpStatus: response.status,
+          errorKind: 'invalid_response',
+          message: error instanceof Error ? error.message : 'Invalid CoinGecko response payload.',
         }
       }
-      return {
-        status: 'ready',
-        data: parsed,
-        dataSource,
-        endpoint,
-        checkedAt,
-      }
-    } catch (error: unknown) {
-      return {
-        status: 'error',
-        data: null,
-        dataSource,
-        endpoint,
-        checkedAt,
-        httpStatus: response.status,
-        errorKind: 'invalid_response',
-        message: error instanceof Error ? error.message : 'Invalid CoinGecko response payload.',
-      }
+    } finally {
+      clearTimeout(timeoutId)
+      signal?.removeEventListener('abort', forwardAbort)
     }
   }
 
