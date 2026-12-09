@@ -1,4 +1,4 @@
-import { syncWatchRules } from '../_lib/pushEvaluator.ts'
+import { syncWatchRules } from '../_lib/pushEvaluator.js'
 import {
   getClientRateKey,
   jsonError,
@@ -7,7 +7,7 @@ import {
   readBoundedJsonBody,
   resolvePushInfrastructure,
   type PushHandlerOptions,
-} from '../_lib/pushHttp.ts'
+} from '../_lib/pushHttp.js'
 import {
   extractBrowserToken,
   sha256Hex,
@@ -15,7 +15,7 @@ import {
   validatePushEndpoint,
   validatePushSubscription,
   validateWatchRules,
-} from '../_lib/pushValidation.ts'
+} from '../_lib/pushValidation.js'
 
 const RATE_LIMIT_WINDOW_SEC = 60
 const SUBSCRIBE_LIMIT_PER_MIN = 20

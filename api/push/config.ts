@@ -1,5 +1,5 @@
-import { jsonResponse, methodNotAllowed, resolvePushInfrastructure, type PushHandlerOptions } from '../_lib/pushHttp.ts'
-import { MAX_WATCHES_PER_SUBSCRIPTION } from '../_lib/pushValidation.ts'
+import { jsonResponse, methodNotAllowed, resolvePushInfrastructure, type PushHandlerOptions } from '../_lib/pushHttp.js'
+import { MAX_WATCHES_PER_SUBSCRIPTION } from '../_lib/pushValidation.js'
 
 export default { fetch: (request: Request) => handlePushConfigRequest(request) }
 

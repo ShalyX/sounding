@@ -1,6 +1,6 @@
-import { CRON_COOLDOWN_SECONDS, runPushCronTick } from '../_lib/pushCron.ts'
-import { jsonError, jsonResponse, methodNotAllowed, resolvePushInfrastructure, type PushHandlerOptions } from '../_lib/pushHttp.ts'
-import { timingSafeEqualSecret } from '../_lib/pushValidation.ts'
+import { CRON_COOLDOWN_SECONDS, runPushCronTick } from '../_lib/pushCron.js'
+import { jsonError, jsonResponse, methodNotAllowed, resolvePushInfrastructure, type PushHandlerOptions } from '../_lib/pushHttp.js'
+import { timingSafeEqualSecret } from '../_lib/pushValidation.js'
 
 const MIN_CRON_SECRET_LENGTH = 16
 

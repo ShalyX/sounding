@@ -5,7 +5,7 @@ import {
   validatePushEndpoint,
   type EndpointValidationOptions,
   type ValidatedPushSubscription,
-} from './pushValidation.ts'
+} from './pushValidation.js'
 
 export interface VapidConfig {
   publicKey: string

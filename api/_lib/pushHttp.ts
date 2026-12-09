@@ -1,6 +1,6 @@
-import { resolvePushStore, type PushStore } from './pushStore.ts'
-import { MAX_PUSH_BODY_BYTES, sha256Hex, type EndpointValidationOptions } from './pushValidation.ts'
-import { parseVapidConfig, type VapidConfig } from './webPush.ts'
+import { resolvePushStore, type PushStore } from './pushStore.js'
+import { MAX_PUSH_BODY_BYTES, sha256Hex, type EndpointValidationOptions } from './pushValidation.js'
+import { parseVapidConfig, type VapidConfig } from './webPush.js'
 
 export interface PushHandlerOptions {
   env?: Record<string, string | undefined>

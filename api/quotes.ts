@@ -1,4 +1,4 @@
-import { ALL, GET } from './coingecko/[...path].ts'
+import { ALL, GET } from './coingecko/[...path].js'
 
 export default {
   fetch(request: Request): Promise<Response> | Response {

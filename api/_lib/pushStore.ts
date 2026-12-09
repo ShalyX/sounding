@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { StoredWatchRule } from './pushEvaluator.ts'
-import type { ValidatedPushSubscription } from './pushValidation.ts'
+import type { StoredWatchRule } from './pushEvaluator.js'
+import type { ValidatedPushSubscription } from './pushValidation.js'
 
 export const MAX_TOTAL_SUBSCRIPTIONS = 1000
 const SUBSCRIPTION_TTL_SECONDS = 90 * 24 * 60 * 60 // 90 days

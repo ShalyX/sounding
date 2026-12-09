@@ -2,10 +2,10 @@ import {
   evaluateWatchRule,
   type CoinGeckoPriceObservation,
   type StoredWatchRule,
-} from './pushEvaluator.ts'
-import type { PushStore, StoredSubscriptionRecord } from './pushStore.ts'
-import { COINGECKO_ID_RE, SOLANA_MINT_RE, type EndpointValidationOptions } from './pushValidation.ts'
-import { sendWebPushNotification, type VapidConfig } from './webPush.ts'
+} from './pushEvaluator.js'
+import type { PushStore, StoredSubscriptionRecord } from './pushStore.js'
+import { COINGECKO_ID_RE, SOLANA_MINT_RE, type EndpointValidationOptions } from './pushValidation.js'
+import { sendWebPushNotification, type VapidConfig } from './webPush.js'
 
 const COINGECKO_PUBLIC_API_BASE = 'https://api.coingecko.com/api/v3'
 const COINGECKO_PRO_API_BASE = 'https://pro-api.coingecko.com/api/v3'

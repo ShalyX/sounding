@@ -1,4 +1,4 @@
-import type { IncomingWatchRule, WatchPriceSnapshot } from './pushValidation.ts'
+import type { IncomingWatchRule, WatchPriceSnapshot } from './pushValidation.js'
 
 export const DEFAULT_MAX_UPSTREAM_AGE_MS = 2 * 60 * 60 * 1000 // 2 hours
 
