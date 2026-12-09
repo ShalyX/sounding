@@ -22,6 +22,8 @@ const SUBSCRIBE_LIMIT_PER_MIN = 20
 const SYNC_LIMIT_PER_MIN = 40
 const STATUS_LIMIT_PER_MIN = 60
 
+export default { fetch: (request: Request) => handlePushSubscriptionRequest(request) }
+
 export async function handlePushSubscriptionRequest(
   request: Request,
   options: PushHandlerOptions = {},

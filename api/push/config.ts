@@ -1,6 +1,8 @@
 import { jsonResponse, methodNotAllowed, resolvePushInfrastructure, type PushHandlerOptions } from '../_lib/pushHttp.ts'
 import { MAX_WATCHES_PER_SUBSCRIPTION } from '../_lib/pushValidation.ts'
 
+export default { fetch: (request: Request) => handlePushConfigRequest(request) }
+
 export async function handlePushConfigRequest(
   request: Request,
   options: PushHandlerOptions = {},

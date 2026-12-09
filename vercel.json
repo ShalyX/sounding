@@ -19,6 +19,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/coingecko/:endpoint*", "destination": "/api/quotes?_endpoint=:endpoint*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

@@ -4,6 +4,8 @@ import { timingSafeEqualSecret } from '../_lib/pushValidation.ts'
 
 const MIN_CRON_SECRET_LENGTH = 16
 
+export default { fetch: (request: Request) => handlePushCronRequest(request) }
+
 export async function handlePushCronRequest(
   request: Request,
   options: PushHandlerOptions = {},
