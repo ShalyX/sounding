@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light;
+  --surface-page: #F2F0E6;
+  --surface-ticket: #FAF8EF;
+  --ink: #181C17;
+  --ink-muted: #50584C;
+  --action: #244833;
+  --on-action: #FAF8EF;
+  --focus: #1B6245;
+  --line: #D0CEC0;
+  --control-line: #7E8273;
+  --error: #962F22;
+  --warning: #774700;
+  --delta-up: #244833;
+  --delta-down: #962F22;
+  --editorial: 'Newsreader', Georgia, serif;
+  --sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --mono: 'DM Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--surface-page);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 0;
+  min-height: 100vh;
+  background: var(--surface-page);
+  color: var(--ink);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}

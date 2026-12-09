@@ -1,0 +1,35 @@
+name: Sounding push checks
+on:
+  schedule:
+    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: sounding-push-check
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      SOUNDING_CRON_URL: ${{ vars.SOUNDING_CRON_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Check subscribed watches
+        shell: bash
+        run: |
+          if [[ -z "$SOUNDING_CRON_URL" || -z "$CRON_SECRET" ]]; then
+            echo 'Push schedule is not configured.'
+            exit 1
+          fi
+          code=$(curl --silent --show-error --connect-timeout 10 --max-time 45 \
+            --output report.json --write-out '%{http_code}' --request POST \
+            --header "Authorization: Bearer $CRON_SECRET" "$SOUNDING_CRON_URL")
+          if [[ "$code" == 429 ]]; then
+            echo 'A recent tick already acquired the cooldown lock.'
+          elif [[ "$code" != 200 ]]; then
+            echo "Push tick failed (HTTP $code)."
+            exit 1
+          else
+            jq '{subscriptionsScanned,rulesEvaluated,notificationsSent,errors}' report.json
+          fi

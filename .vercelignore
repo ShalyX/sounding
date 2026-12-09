@@ -1,0 +1,11 @@
+.git
+.vercel
+node_modules
+app/node_modules
+app/dist
+.env*
+!.env.example
+study
+docs
+HACK.md
+design.md

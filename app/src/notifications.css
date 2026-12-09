@@ -1,0 +1,9 @@
+#ow-notification-slot{position:relative;flex:none;anchor-name:--ow-bell}
+.ow-bell{position:relative;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#151e38;cursor:pointer}
+.ow-bell:hover{background:#e9efff}.ow-bell:focus-visible,.ow-notifications button:focus-visible{outline:2px solid #193cbb;outline-offset:2px}
+.ow-bell[data-enabled=true]::after{content:'';height:8px;width:8px;border-radius:50%;background:#193cbb;border:1px solid #fff;position:absolute;top:8px;right:8px}
+.ow-notifications{position:fixed;inset:72px max(14px,calc((100vw - 1328px)/2)) auto auto;margin:0;width:min(310px,calc(100vw - 28px));padding:17px;background:#fff;color:#151e38;border:1px solid #bdc8de;border-radius:10px;box-shadow:0 12px 35px #25366b22}
+@supports (top:anchor(bottom)){.ow-notifications{position-anchor:--ow-bell;top:calc(anchor(bottom) + 8px);right:anchor(right)}}
+.ow-notifications h2{margin:0;font-size:1.1rem}.ow-notifications p{font-size:.9rem;margin:6px 0 0;color:#495777}.ow-notifications .ow-cta{--ow-blue:#193cbb;min-height:44px;margin-top:12px;border:0;cursor:pointer}
+@media(max-width:730px){.ow-notifications{right:14px}.shell:has(.ow) .top-right{display:flex;align-items:center}}
+@media(max-width:355px){.shell:has(.ow) .top{column-gap:6px}.shell:has(.ow) .top-right{gap:3px}.shell:has(.ow) .nav-link{padding-inline:5px}}
