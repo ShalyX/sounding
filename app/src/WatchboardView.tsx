@@ -28,6 +28,11 @@ export function WatchboardView(props: WatchboardViewProps) {
   const [addOpen, setAddOpen] = useState(false)
   const [stage, setStage] = useState<'list' | 'change' | 'evidence'>(() => selectedMint ? 'change' : 'list')
   const [inspectionMint, setInspectionMint] = useState(selectedMint)
+  // The URL is authoritative when a notification or browser history changes the mint.
+  if (inspectionMint !== selectedMint) {
+    setInspectionMint(selectedMint)
+    setStage(selectedMint ? 'change' : 'list')
+  }
   const selected = watches.find(w => w.mint === selectedMint)
   const rows = useRef(new Map<string, HTMLButtonElement>())
   const add = useRef<HTMLButtonElement>(null)
@@ -80,7 +85,7 @@ export function WatchboardView(props: WatchboardViewProps) {
       </section>
       <section className="ow-inspect" aria-label="Watch reading">
         {(!selected || visibleStage === 'list') ? <div className="ow-inspect-empty"><h2>{movement ? 'Start with what moved.' : 'Open a watch to inspect it.'}</h2></div> : <>
-          <button className="ow-text ow-back" type="button" onClick={() => { lastMint.current = selected.mint; pendingFocus.current = 'row'; setStage('list') }}>← Watchlist</button>
+          <button className="ow-text ow-back" type="button" onClick={() => { lastMint.current = selected.mint; pendingFocus.current = 'row'; onSelectMint(null) }}>← Watchlist</button>
           {visibleStage === 'evidence' ? <EvidenceBody key={selected.mint} mint={selected.mint} symbol={selected.symbol} id="ow-evidence" close={() => { pendingFocus.current = 'evidence-button'; setStage('change') }} /> : <>
             <header className="ow-inspect-head ow-arrive" key={selected.mint}><h2 id="selected-reading-title" tabIndex={-1} ref={changeTitle}>{selected.symbol}</h2><span>{selected.name}</span></header>
             {(selected.status === 'stale' || selected.status === 'unavailable') && <p className="ow-error" role="status">{selected.status === 'stale' ? 'Stale quote. Showing the last known price.' : 'No quote available.'}</p>}

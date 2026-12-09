@@ -33,28 +33,11 @@ Vercel Hobby plans allow one daily cron expression per job. `vercel.json` config
 
 Vercel automatically sends `Authorization: Bearer $CRON_SECRET` when `CRON_SECRET` is configured.
 
-### 2. Free External Scheduler (For 5–15 Minute Checks on Hobby)
+### 2. GitHub Actions (Used by Sounding Production)
 
-To check watched prices more often than once a day without upgrading to Vercel Pro, point any external scheduler (such as GitHub Actions `schedule` or cron-job.org) at `POST https://<your-domain>/api/push/cron` with header `Authorization: Bearer <CRON_SECRET>`. Note `/api/push/cron` enforces a ~55-second minimum cooldown between runs (`HTTP 429` if called too frequently).
+Set the repository variable `SOUNDING_CRON_URL` to `https://<your-domain>/api/push/cron` and store the matching Vercel `CRON_SECRET` as a repository Actions secret. The checked-in workflow sends an authenticated `POST` on a five-minute schedule and supports manual runs. GitHub can delay scheduled jobs, so this is not real-time delivery. The endpoint returns HTTP 429 during its cooldown to avoid overlapping checks.
 
-Example GitHub Actions workflow (`.github/workflows/push-cron.yml`, with `CRON_SECRET` and `SOUNDING_CRON_URL` stored in repository Secrets):
-
-```yaml
-name: Sounding Push Cron
-on:
-  schedule:
-    - cron: '*/10 * * * *'
-  workflow_dispatch:
-jobs:
-  tick:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger Sounding cron tick
-        run: |
-          curl --fail-with-body -sS -X POST \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.SOUNDING_CRON_URL }}/api/push/cron"
-```
+Verify `/api/push/config` reports `available: true` and `storageMode: "upstash-redis"`. Then inspect a workflow run for checked rules, sent notifications, and errors. Verify receipt with a consenting test browser and the app tab closed; a successful run with zero notifications does not prove delivery.
 
 ### 3. Optional Vercel Pro Schedule
 

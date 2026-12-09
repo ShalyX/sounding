@@ -39,7 +39,7 @@ export interface WatchboardViewProps {
   onAddMint: () => void
   onLoadSamples: () => void
   onRefreshAll: () => void
-  onSelectMint: (mint: string) => void
+  onSelectMint: (mint: string | null) => void
   onRemoveMint: (mint: string) => void
   onThresholdChange: (mint: string, thresholdPct: number) => void
   onResetBaseline: (mint: string) => void
