@@ -24,7 +24,13 @@ For local-only Vite development without Upstash Redis, you may set `SOUNDING_LOC
 
 ## Scheduling Options
 
-### 1. Vercel Hobby (Native Daily Cron — Default in `vercel.json`)
+### 1. Upstash QStash (Production five-minute schedule)
+
+Production uses the QStash EU schedule `sounding-production-push-5m`. It sends an authenticated `POST` to `https://sounding-chi.vercel.app/api/push/cron` on `*/5 * * * *` (UTC), with at most one retry and a 40-second request timeout. Keep the forwarded bearer header redacted in QStash. Never put the bearer in the URL, logs, or source control.
+
+Verify the schedule by reading it back in QStash and checking **Vercel → Logs → Requests** for consecutive production `POST /api/push/cron` requests from `Upstash-QStash` with HTTP 200. The authenticated endpoint's durable cooldown lock avoids overlapping runs across QStash, the manual workflow, and the daily fallback. A successful scheduled request is evidence of an automatic check, not necessarily a new crossing or a delivered browser notification.
+
+### 2. Vercel Hobby (Native daily fallback in `vercel.json`)
 
 Vercel Hobby plans allow one daily cron expression per job. `vercel.json` configures:
 
@@ -33,12 +39,12 @@ Vercel Hobby plans allow one daily cron expression per job. `vercel.json` config
 
 Vercel automatically sends `Authorization: Bearer $CRON_SECRET` when `CRON_SECRET` is configured.
 
-### 2. GitHub Actions (Used by Sounding Production)
+### 3. GitHub Actions (Manual test and recovery)
 
-Set the repository variable `SOUNDING_CRON_URL` to `https://<your-domain>/api/push/cron` and store the matching Vercel `CRON_SECRET` as a repository Actions secret. The checked-in workflow sends an authenticated `POST` on a five-minute schedule and supports manual runs. GitHub can delay scheduled jobs, so this is not real-time delivery. The endpoint returns HTTP 429 during its cooldown to avoid overlapping checks.
+Set the repository variable `SOUNDING_CRON_URL` to `https://<your-domain>/api/push/cron` and store the matching Vercel `CRON_SECRET` as a repository Actions secret. Run **Sounding push checks** with `workflow_dispatch` to send an authenticated test tick. Do not use the GitHub workflow as the production clock; observed schedule gaps made it unsuitable for the five-minute cadence. The endpoint returns HTTP 429 during its cooldown to avoid overlapping checks.
 
 Verify `/api/push/config` reports `available: true` and `storageMode: "upstash-redis"`. Then inspect a workflow run for checked rules, sent notifications, and errors. Verify receipt with a consenting test browser and the app tab closed; a successful run with zero notifications does not prove delivery.
 
-### 3. Optional Vercel Pro Schedule
+### 4. Optional Vercel Pro Schedule
 
 If deployed on Vercel Pro, you can change the `schedule` in `vercel.json` from `0 12 * * *` to `*/5 * * * *` for native 5-minute ticks.

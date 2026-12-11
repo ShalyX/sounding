@@ -1,7 +1,5 @@
 name: Sounding push checks
 on:
-  schedule:
-    - cron: '3-58/5 * * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:

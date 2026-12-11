@@ -17,7 +17,7 @@ Built by Caraxes Labs during Long Tail’s December 2026 build window. Sounding 
 | --- | --- | --- |
 | ![Production Watchboard and price change](docs/screenshots/watchboard.png) | ![KLED sell review with a fresh Jupiter handoff](docs/screenshots/decision-kled.png) | ![Production Watch settings with price and non-price rules](docs/screenshots/alert-settings.png) |
 
-**Push verification:** A [manually triggered production check](https://github.com/ShalyX/sounding/actions/runs/48407987814) delivered a pool-reserve, holder-concentration, and volume alert to Chrome with the app tab closed. Rechecking sent no duplicates. GitHub Actions is configured for a five-minute polling schedule; automatic execution has not yet been verified.
+**Push verification:** A [manually triggered production check](https://github.com/ShalyX/sounding/actions/runs/48407987814) delivered a pool-reserve, holder-concentration, and volume alert to Chrome with the app tab closed. Rechecking sent no duplicates. Upstash QStash now calls the production checker every five minutes: consecutive automatic requests returned HTTP 200 at 02:35 and 02:40 UTC on Dec 11. GitHub Actions remains available for manual checks.
 
 ## Run locally
 
