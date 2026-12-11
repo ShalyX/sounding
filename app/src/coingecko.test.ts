@@ -185,7 +185,7 @@ describe('coingecko client error paths', () => {
     ).rejects.toMatchObject({
       kind: 'not_available',
       status: 404,
-      userMessage: expect.stringMatching(/not found/i),
+      userMessage: 'CoinGecko doesn’t have this mint indexed yet. Try again shortly.',
     })
   })
 })

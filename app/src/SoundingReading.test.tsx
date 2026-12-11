@@ -185,8 +185,11 @@ describe('SoundingReading and SoundingDecisionView', () => {
     expect(html).not.toContain('SAFE')
   })
 
-  it('renders Thin quote preview, Check & open Jupiter, missing-reserve labeling, and plain language without debug tags', () => {
+  it.each([1, 2, 7])('labels %i daily candles and the quote action honestly', (count) => {
     const evidence = makeEvidence()
+    const history = evidence.legs.ohlcv7d.data!
+    history.candles = Array.from({ length: count }, (_, i) => ({ ...history.candles[0], timestampSec: history.candles[0].timestampSec + i * 86400 }))
+    const expired = count === 2
     const quote = makeQuote()
     const decision = evaluateSoundingDecision({
       evidence,
@@ -204,7 +207,7 @@ describe('SoundingReading and SoundingDecisionView', () => {
         inUsdValue: quote.priceImpact.inUsdValue,
         fetchedAt: FRESH_ISO,
       },
-      now: NOW_ISO,
+      now: expired ? '2026-12-09T19:00:46.000Z' : NOW_ISO,
     })
 
     const html = renderToStaticMarkup(
@@ -233,8 +236,13 @@ describe('SoundingReading and SoundingDecisionView', () => {
     )
 
     expect(html).toContain('Thin')
-    expect(html).toContain('Get exit quote')
-    expect(html).toContain('Check &amp; open Jupiter')
+    expect(html).toContain(expired ? '>Refresh quote<' : '>Get exit quote<')
+    expect(html.includes('Check &amp; open Jupiter')).toBe(!expired)
+    expect(html).toContain(count < 7 ? `${count}d available price history` : 'Seven-day price history')
+    expect(html).toContain(`<dt>${count}d volume</dt>`)
+    expect(html.includes('Partial history')).toBe(count < 7)
+    expect(html.includes('class="sr-sparkline"')).toBe(count >= 2)
+    expect(html.includes('7d change')).toBe(count === 7)
     expect(html).toContain('aria-label="Copy ticket link"')
     expect(html).toContain('12.5 USDC')
     expect(html).toContain('12.375 USDC')

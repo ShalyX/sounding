@@ -223,7 +223,7 @@ export function Watchboard({
       setAddStatus({
         kind: 'error',
         message,
-        retryable: true,
+        retryable: !(error instanceof CoingeckoProxyError && error.status === 404),
       })
     }
   }

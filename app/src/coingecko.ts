@@ -252,7 +252,7 @@ export function createCoingeckoClient(options: CoingeckoClientOptions = {}) {
           kind: 'not_available',
           status: 404,
           endpoint: error.endpoint,
-          userMessage: 'Solana mint not found on CoinGecko.',
+          userMessage: 'CoinGecko doesn’t have this mint indexed yet. Try again shortly.',
           cause: error,
         })
       }

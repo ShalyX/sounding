@@ -4,6 +4,8 @@ import { usePushAlerts } from './usePushAlerts'
 import type { WatchEntry } from './watchboardModel'
 import './notifications.css'
 
+const PUSH_EXPLANATION = 'Sounding checks every 5 minutes and sends browser Web Push even when this tab is closed. No account needed.'
+
 export function PushAlertControl({ watches }: { watches: readonly WatchEntry[] }) {
   const { state, toggle } = usePushAlerts(watches)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
@@ -22,7 +24,8 @@ export function PushAlertControl({ watches }: { watches: readonly WatchEntry[] }
     </button>
     <section id={id} popover="auto" className="ow-notifications" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Notifications</h2>
-      <p role={state.kind === 'error' ? 'alert' : 'status'}>{state.message}</p>
+      <p role={state.kind === 'error' ? 'alert' : 'status'}>{state.kind === 'off' ? PUSH_EXPLANATION : state.message}</p>
+      {enabled && <p>{PUSH_EXPLANATION}</p>}
       {action && <button type="button" className="ow-cta" onClick={() => void toggle()}>{action}</button>}
     </section>
   </>, slot)

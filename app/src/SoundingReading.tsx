@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import {
   CANONICAL_SOLANA_USDC_MINT,
   DEFAULT_DECISION_POLICY_FLOORS,
+  DEFAULT_MAX_QUOTE_AGE_MS,
   type DecisionReason,
   type RiskFlagState,
 } from '../../api/_lib/decisionPolicy.ts'
@@ -200,6 +201,8 @@ export function SoundingDecisionView({
 
   const marketLeg = evidence?.legs.market
   const ohlcvLeg = evidence?.legs.ohlcv7d
+  const historyDays = ohlcvLeg?.status === 'ready' ? new Set(ohlcvLeg.data.candles.map(c => Math.floor(c.timestampSec / 86400))).size : 0
+  const partialHistory = historyDays > 0 && historyDays < 7
   const poolsLeg = evidence?.legs.pools
   const holdersLeg = evidence?.legs.topHolders
   const [shareStatus, setShareStatus] = useState<{ kind: 'copied' | 'failed'; url: string } | null>(null)
@@ -312,7 +315,7 @@ export function SoundingDecisionView({
 
       <section className="sr-section sr-history" aria-labelledby={`${id}-history`} aria-busy={Boolean(loading || retryingLegs.ohlcv7d)}>
         <div className="sr-section-head">
-          <h4 id={`${id}-history`}>Seven-day price history</h4>
+          <h4 id={`${id}-history`}>{partialHistory ? `${historyDays}d available price history` : historyDays >= 7 ? 'Seven-day price history' : 'Price history'}</h4>
           {ohlcvLeg?.status === 'ready' && ohlcvLeg.data.periodStartIso && ohlcvLeg.data.periodEndIso && (
             <span className="sr-submeta">
               {utcDay.format(Date.parse(ohlcvLeg.data.periodStartIso))} – {utcDay.format(Date.parse(ohlcvLeg.data.periodEndIso))}
@@ -321,10 +324,11 @@ export function SoundingDecisionView({
         </div>
         {(loading && !evidence) || retryingLegs.ohlcv7d ? (
           <LegSkeleton label="seven-day price history" />
-        ) : !ohlcvLeg ? null : ohlcvLeg.status === 'ready' ? (
+        ) : !ohlcvLeg ? null : ohlcvLeg.status === 'ready' && historyDays > 0 ? (
           <div className="sr-ohlcv-grid">
-            {ohlcvLeg.data.candles.length >= 2 && (
-              <svg className="sr-sparkline" viewBox="0 0 240 44" role="img" aria-label={`${displaySymbol} 7-day daily close trend`}>
+            {partialHistory && <p className="sr-note">Partial history — {historyDays} of 7 daily candles available. Today’s candle may be incomplete.</p>}
+            {historyDays >= 2 && (
+              <svg className="sr-sparkline" viewBox="0 0 240 44" role="img" aria-label={`${displaySymbol} closing prices across ${historyDays} available days`}>
                 <polyline
                   fill="none"
                   stroke="currentColor"
@@ -335,7 +339,7 @@ export function SoundingDecisionView({
             )}
             <dl className="sr-kpi-row">
               <div>
-                <dt>7d change</dt>
+                <dt>{historyDays}d change</dt>
                 <dd>
                   {ohlcvLeg.data.periodReturnPct !== null
                     ? `${ohlcvLeg.data.periodReturnPct >= 0 ? '+' : ''}${ohlcvLeg.data.periodReturnPct.toFixed(2)}%`
@@ -343,7 +347,7 @@ export function SoundingDecisionView({
                 </dd>
               </div>
               <div>
-                <dt>7d range</dt>
+                <dt>{historyDays}d range</dt>
                 <dd>
                   {ohlcvLeg.data.lowUsd !== null && ohlcvLeg.data.highUsd !== null
                     ? `${formatPrice(ohlcvLeg.data.lowUsd)} – ${formatPrice(ohlcvLeg.data.highUsd)}`
@@ -351,13 +355,13 @@ export function SoundingDecisionView({
                 </dd>
               </div>
               <div>
-                <dt>7d volume</dt>
+                <dt>{historyDays}d volume</dt>
                 <dd>{formatUsdCompact(ohlcvLeg.data.totalVolumeUsd)}</dd>
               </div>
             </dl>
           </div>
-        ) : ohlcvLeg.status === 'empty' ? (
-          <p className="sr-empty-note">No 7-day price candles were returned for this mint.</p>
+        ) : ohlcvLeg.status === 'empty' || ohlcvLeg.status === 'ready' ? (
+          <p className="sr-empty-note">No daily price candles were returned for this mint.</p>
         ) : (
           <LegRetryBox legKey="ohlcv7d" label="7d history" leg={ohlcvLeg} retrying={Boolean(retryingLegs.ohlcv7d)} onRetry={onRetryLeg} />
         )}
@@ -585,7 +589,7 @@ export function SoundingDecisionView({
               className="ow-cta"
               disabled={quoteLocked || quoteLoading || recheckState.status === 'checking'}
             >
-              {quoteLoading ? 'Getting quote…' : 'Get exit quote'}
+              {quoteLoading ? 'Getting quote…' : isQuoteStale ? 'Refresh quote' : 'Get exit quote'}
             </button>
           </div>
           {inputError && (
@@ -811,8 +815,14 @@ export function EvidenceBody({
 
   useEffect(() => {
     if (!quote) return
-    const timer = window.setInterval(() => setNowTick(Date.now()), 15_000)
-    return () => window.clearInterval(timer)
+    const expires = Date.parse(quote.fetchedAt) + DEFAULT_MAX_QUOTE_AGE_MS + 1
+    const check = () => setNowTick(Date.now())
+    const timer = window.setTimeout(check, Number.isFinite(expires) ? Math.max(0, expires - Date.now()) : 0)
+    window.addEventListener('focus', check)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', check)
+    }
   }, [quote])
 
   const decimals = evidence?.identity.decimals ?? null
