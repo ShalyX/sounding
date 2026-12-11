@@ -65,8 +65,10 @@ export interface CronTickReport {
 function formatUsd(value: number): string {
   if (!Number.isFinite(value)) return '$0'
   if (value >= 1) return `$${value.toLocaleString('en-US', { maximumFractionDigits: 4 })}`
-  return `$${value.toPrecision(4)}`
+  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 4 })
 }
+
+const baselineDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
 function parseQuoteEntry(entry: unknown): CoinGeckoPriceObservation {
   if (!entry || typeof entry !== 'object') {
@@ -167,6 +169,8 @@ function buildPushPayload(
     const priceRule = rule as StoredPriceWatchRule
     const movedPct = evaluation.movedPct ?? 0
     const sign = movedPct >= 0 ? '+' : ''
+    const baselineAt = Date.parse(before.observedAt)
+    const baselineDate = Number.isFinite(baselineAt) ? ` set ${baselineDay.format(baselineAt)} UTC` : ''
     return JSON.stringify({
       type: 'price-threshold',
       ruleId,
@@ -183,7 +187,7 @@ function buildPushPayload(
       time,
       observedAt: checkedAt,
       title: `${rule.symbol} moved ${sign}${movedPct.toFixed(2)}%`,
-      body: `Crossed ±${priceRule.thresholdPct}% rule (${formatUsd(after.value)} vs ${formatUsd(before.value)} baseline).`,
+      body: `${rule.symbol} moved ${sign}${movedPct.toFixed(1)}% to ${formatUsd(after.value)} (vs. ${formatUsd(before.value)} baseline${baselineDate}).`,
       url: `/#/watch/${encodeURIComponent(rule.mint)}`,
     })
   }
@@ -384,6 +388,11 @@ export async function runPushCronTick(options: CronTickOptions): Promise<CronTic
     const nextRules: StoredWatchRule[] = []
 
     for (const rule of rec.rules) {
+      if (notificationsSent >= MAX_PUSHES_PER_TICK) {
+        stoppedEarlyReason = 'push_budget'
+        nextRules.push(rule)
+        continue
+      }
       const metric = getRuleMetric(rule)
       let evaluation: RuleEvaluationResult
       if (metric === 'price_pct') {
@@ -426,11 +435,10 @@ export async function runPushCronTick(options: CronTickOptions): Promise<CronTic
             expiredRemoved += 1
           } else {
             errors += 1
-            // Preserve prior latch if transient push send failed so a later fresh observation can retry.
+            // Don't consume the crossing or its upstream timestamp before successful delivery.
             finalRule = {
-              ...evaluation.nextRule,
-              inThresholdCrossed: rule.inThresholdCrossed,
-              lastNotifiedAt: rule.lastNotifiedAt,
+              ...rule,
+              lastCheckedAt: checkedAt,
               lastError: pushResult.error ?? 'Push delivery failed.',
             } as StoredWatchRule
           }

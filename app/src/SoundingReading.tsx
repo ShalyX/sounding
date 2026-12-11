@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   CANONICAL_SOLANA_USDC_MINT,
+  DEFAULT_DECISION_POLICY_FLOORS,
   type DecisionReason,
   type RiskFlagState,
 } from '../../api/_lib/decisionPolicy.ts'
@@ -201,25 +202,56 @@ export function SoundingDecisionView({
   const ohlcvLeg = evidence?.legs.ohlcv7d
   const poolsLeg = evidence?.legs.pools
   const holdersLeg = evidence?.legs.topHolders
+  const [shareStatus, setShareStatus] = useState<{ kind: 'copied' | 'failed'; url: string } | null>(null)
+
+  async function copyTicket() {
+    const url = new URL(window.location.pathname, window.location.origin)
+    url.hash = `/watch/${encodeURIComponent(mint)}/ticket`
+    try {
+      await navigator.clipboard.writeText(url.href)
+      setShareStatus({ kind: 'copied', url: url.href })
+    } catch {
+      setShareStatus({ kind: 'failed', url: url.href })
+    }
+  }
   const tokenInfoLeg = evidence?.legs.tokenInfo
 
-  const hasQuote = Boolean(quote && quoteMatchesInput)
-  const structuralRefuse = Boolean(
-    decision &&
-      (decision.honeypotRisk === 'positive_risk' ||
-        decision.riskAssessment.mintAuthority === 'positive_risk' ||
-        decision.riskAssessment.freezeAuthority === 'positive_risk' ||
-        decision.riskAssessment.transferFeeOrHookRisk === 'positive_risk' ||
-        decision.riskAssessment.liquidityState === 'empty' ||
-        decision.riskAssessment.holderConcentrationState === 'empty' ||
-        decision.reasons.some((r) => r.severity === 'refuse' && r.code === 'extreme_holder_concentration') ||
-        decision.reasons.some((r) => r.severity === 'refuse' && r.code === 'negligible_pool_liquidity') ||
-        decision.reasons.some((r) => r.severity === 'refuse' && r.code === 'quote_no_route')),
-  )
-  const quoteEvaluated = Boolean(hasQuote || quoteError || structuralRefuse)
-  const isRefused = Boolean(decision && quoteEvaluated && (decision.verdict === 'refuse' || !decision.handoff.authorized))
+  const tokenDecision = evidence && !loading
+    ? evaluateSoundingDecision({ evidence, stage: 'token', quote: null })
+    : null
+  const tokenRefused = tokenDecision?.verdict === 'refuse'
+  const reasonSummary: Array<[string, string]> = [
+    ['honeypot_flagged', 'Honeypot flagged by CoinGecko'],
+    ['freeze_authority_active', 'Freeze authority enabled'],
+    ['mint_authority_active', 'Mint authority enabled'],
+    ['transfer_fee_or_hook_risk', 'Transfer fee or hook flagged'],
+    ['no_pool_liquidity', 'No reported pools'],
+    ['negligible_pool_liquidity', 'Reported reserves below minimum'],
+    ['extreme_holder_concentration', `Top-10 non-pool concentration ≥${DEFAULT_DECISION_POLICY_FLOORS.refuseTop10SharePct}%`],
+    ['elevated_holder_concentration', 'Elevated top-10 non-pool concentration'],
+    ['thin_pool_liquidity', 'Low reported pool reserves'],
+    ['new_pool_age', 'Recently created pools'],
+    ['holder_concentration_partial', 'Holder coverage is partial'],
+    ['holder_concentration_unknown', 'Holder concentration unavailable'],
+    ['holder_data_empty', 'No eligible holder accounts returned'],
+    ['partial_pool_reserves', 'Some pool reserves not reported'],
+    ['pool_liquidity_unknown', 'Pool reserves unavailable'],
+    ['honeypot_status_unknown', 'Honeypot check unavailable'],
+    ['freeze_authority_unknown', 'Freeze authority unknown'],
+    ['mint_authority_unknown', 'Mint authority unknown'],
+    ['transfer_fee_or_hook_unknown', 'Token extensions unknown'],
+    ['pool_age_unknown', 'Pool age unavailable'],
+  ]
+  const verdictReasons = tokenDecision?.reasons.filter(reason => reason.severity === (tokenRefused ? 'refuse' : 'caution')) ?? []
+  const stampReason = reasonSummary.find(([code]) => verdictReasons.some(reason => reason.code === code))?.[1]
+    ?? verdictReasons[0]?.message ?? 'No token policy warnings'
+  const quoteLocked = !tokenDecision || tokenRefused
+  const hasQuote = !quoteLocked && Boolean(quote && quoteMatchesInput)
+  const quoteEvaluated = !quoteLocked && Boolean(hasQuote || quoteError || decision?.executionReasons.some((r) => r.code === 'quote_no_route'))
+  const isRefused = quoteEvaluated && Boolean(quoteError || (decision && !decision.handoff.authorized))
   const isAuthorized = Boolean(
     decision &&
+      !isRefused &&
       hasQuote &&
       decision.verdict !== 'refuse' &&
       decision.handoff.authorized &&
@@ -227,15 +259,7 @@ export function SoundingDecisionView({
       recheckState.status !== 'blocked',
   )
 
-  const visibleReasons: DecisionReason[] = decision
-    ? quoteEvaluated
-      ? decision.reasons
-      : decision.reasons.filter((r) => r.code !== 'invalid_amount' && r.code !== 'quote_missing')
-    : []
-
-  const refuseReasons = visibleReasons.filter((r) => r.severity === 'refuse')
-  const cautionReasons = visibleReasons.filter((r) => r.severity === 'caution')
-  const primaryReason = refuseReasons[0] ?? cautionReasons[0] ?? null
+  const visibleReasons: DecisionReason[] = decision?.executionReasons.filter((r) => r.code !== 'quote_missing' && r.code !== 'invalid_amount') ?? []
 
   const isQuoteStale = Boolean(
     hasQuote && decision?.reasons.some((r) => r.code === 'quote_stale'),
@@ -259,6 +283,12 @@ export function SoundingDecisionView({
           <h3 id={`${id}-heading`} tabIndex={-1} ref={headingRef}>
             {displayName ? `${displaySymbol} — ${displayName}` : `${displaySymbol} sounding`}
           </h3>
+          <p className="sr-verdict-stamp" role="status">
+            {tokenDecision ? <>
+              <span className="sr-verdict-badge" data-verdict={tokenDecision.verdict}>{verdictTitle(tokenDecision.verdict)}</span>
+              <span>{stampReason}</span>
+            </> : loading ? 'Checking token evidence…' : 'Token evidence unavailable'}
+          </p>
           <p className="sr-mint-meta">
             <span>Mint <code>{mint}</code></span>
             {marketLeg?.status === 'ready' && marketLeg.data.priceUsd !== null && (
@@ -266,15 +296,19 @@ export function SoundingDecisionView({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          className="ow-secondary"
-          disabled={loading}
-          onClick={onRefreshAll}
-        >
-          {loading ? 'Refreshing…' : 'Refresh evidence'}
-        </button>
+        <div className="sr-head-actions">
+          <button type="button" className="ow-secondary sr-share-button" aria-label="Copy ticket link" title="Copy ticket link" onClick={copyTicket}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4" />
+            </svg>
+          </button>
+          <button type="button" className="ow-secondary" onClick={onRefreshAll} disabled={loading}>
+            {loading ? 'Refreshing…' : 'Refresh evidence'}
+          </button>
+          <span className="sr-share-feedback" role="status">{shareStatus?.kind === 'copied' ? 'Link copied' : shareStatus?.kind === 'failed' ? 'Copy the link below' : ''}</span>
+        </div>
       </div>
+      {shareStatus?.kind === 'failed' && <input className="sr-share-url" aria-label="Ticket link" readOnly value={shareStatus.url} onFocus={e => e.currentTarget.select()} />}
 
       <section className="sr-section sr-history" aria-labelledby={`${id}-history`} aria-busy={Boolean(loading || retryingLegs.ohlcv7d)}>
         <div className="sr-section-head">
@@ -358,13 +392,13 @@ export function SoundingDecisionView({
             ) : (
               <>
                 <strong className="sr-metric">
-                  {decision ? formatUsdCompact(decision.poolSummary.totalKnownReserveUsd) : 'Not reported'}
+                  {tokenDecision ? formatUsdCompact(tokenDecision.poolSummary.totalKnownReserveUsd) : 'Not reported'}
                 </strong>
-                {decision && decision.poolSummary.missingReserveCount > 0 && (
+                {tokenDecision && tokenDecision.poolSummary.missingReserveCount > 0 && (
                   <span className="sr-submeta">
-                    {decision.poolSummary.missingReserveCount === 1
+                    {tokenDecision.poolSummary.missingReserveCount === 1
                       ? '1 pool missing reserve'
-                      : `${decision.poolSummary.missingReserveCount} pools missing reserves`}
+                      : `${tokenDecision.poolSummary.missingReserveCount} pools missing reserves`}
                   </span>
                 )}
               </>
@@ -382,7 +416,7 @@ export function SoundingDecisionView({
           ) : !poolsLeg ? null : poolsLeg.status === 'ready' && poolsLeg.data.length > 0 ? (
             <>
               <ol className="sr-pools">
-                {poolsLeg.data.map((pool, i) => (
+                {poolsLeg.data.slice(0, 3).map((pool, i) => (
                   <li key={`${pool.address ?? 'pool'}-${i}`}>
                     <span>
                       {pool.address ? (
@@ -406,11 +440,11 @@ export function SoundingDecisionView({
                   </li>
                 ))}
               </ol>
-              {decision && decision.poolSummary.missingReserveCount > 0 && (
+              {tokenDecision && tokenDecision.poolSummary.missingReserveCount > 0 && (
                 <p className="sr-note">
-                  {decision.poolSummary.missingReserveCount === 1
+                  {tokenDecision.poolSummary.missingReserveCount === 1
                     ? '1 pool missing reserve — omitted from sum.'
-                    : `${decision.poolSummary.missingReserveCount} pools missing reserves — omitted from sum.`}
+                    : `${tokenDecision.poolSummary.missingReserveCount} pools missing reserves — omitted from sum.`}
                 </p>
               )}
               <p className="sr-note">Reserves are not executable trade depth.</p>
@@ -423,21 +457,33 @@ export function SoundingDecisionView({
         </section>
 
         <section className="sr-leg" aria-busy={Boolean(loading || retryingLegs.topHolders)}>
-          <h4>Holders</h4>
+          <h4>Top 10 non-pool accounts</h4>
           {(loading && !evidence) || retryingLegs.topHolders ? (
             <LegSkeleton label="holders" />
-          ) : !holdersLeg ? null : holdersLeg.status === 'ready' && holdersLeg.data.count > 0 ? (
+          ) : !holdersLeg ? null : holdersLeg.status === 'ready' && holdersLeg.data.rankedPayload !== undefined && !holdersLeg.data.filtered ? (
+            <p>Share unavailable until pool addresses can be checked. Retry Pools.</p>
+          ) : holdersLeg.status === 'ready' && holdersLeg.data.count > 0 ? (
             <>
               <p className="sr-share">
                 {holdersLeg.data.share === null ? 'Share not available' : `${holdersLeg.data.share.toFixed(2)}%`}
               </p>
               <p className="sr-coverage-badge">
-                {decision?.holderSummary.coverage === 'verified'
-                  ? 'Verified top-10'
+                {tokenDecision?.holderSummary.coverage === 'verified'
+                  ? '10 eligible accounts'
                   : `Partial coverage (${holdersLeg.data.count} of 10)`}
               </p>
-              <p>Reported for {holdersLeg.data.count} of 10 requested top holders.</p>
-              <p className="sr-note">Addresses aren’t necessarily distinct owners.</p>
+              <p className="sr-note">Share of total supply. Accounts aren’t necessarily distinct owners.</p>
+              {holdersLeg.data.filtered && (
+                <details className="sr-note">
+                  <summary>{holdersLeg.data.filtered.unlabeledInTop10Count} of {holdersLeg.data.count} unlabeled · filter details</summary>
+                  <p>Reviewed {holdersLeg.data.filtered.sourceCount} ranked accounts. Exclusions:</p>
+                  <ul>
+                    {Object.entries(holdersLeg.data.filtered.excludedSummary).map(([kind, { count, sharePct }]) => (
+                      <li key={kind}>{kind === 'pool' ? 'AMM pools' : kind === 'burn' ? 'Burn addresses' : 'CEX wallets'}: {count} ({sharePct.toFixed(4)}% of supply)</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </>
           ) : holdersLeg.status === 'empty' || (holdersLeg.status === 'ready' && holdersLeg.data.count === 0) ? (
             <p>No holder records were returned for this mint.</p>
@@ -457,51 +503,68 @@ export function SoundingDecisionView({
           <dl className="sr-checks-grid">
             <div>
               <dt>Mint authority</dt>
-              <dd data-risk={decision?.riskAssessment.mintAuthority ?? 'unknown'}>
-                {decision
-                  ? riskFlagLabel(decision.riskAssessment.mintAuthority, 'Enabled (supply can be minted)', 'Disabled')
+              <dd data-risk={tokenDecision?.riskAssessment.mintAuthority ?? 'unknown'}>
+                {tokenDecision
+                  ? riskFlagLabel(tokenDecision.riskAssessment.mintAuthority, 'Enabled (supply can be minted)', 'Disabled')
                   : 'Unknown'}
               </dd>
             </div>
             <div>
               <dt>Freeze authority</dt>
-              <dd data-risk={decision?.riskAssessment.freezeAuthority ?? 'unknown'}>
-                {decision
-                  ? riskFlagLabel(decision.riskAssessment.freezeAuthority, 'Enabled (accounts can be frozen)', 'Disabled')
+              <dd data-risk={tokenDecision?.riskAssessment.freezeAuthority ?? 'unknown'}>
+                {tokenDecision
+                  ? riskFlagLabel(tokenDecision.riskAssessment.freezeAuthority, 'Enabled (accounts can be frozen)', 'Disabled')
                   : 'Unknown'}
               </dd>
             </div>
             <div>
               <dt>Honeypot check</dt>
-              <dd data-risk={decision?.riskAssessment.honeypot ?? 'unknown'}>
-                {decision
-                  ? riskFlagLabel(decision.riskAssessment.honeypot, 'Flagged by provider', 'Not flagged')
+              <dd data-risk={tokenDecision?.riskAssessment.honeypot ?? 'unknown'}>
+                {tokenDecision
+                  ? riskFlagLabel(tokenDecision.riskAssessment.honeypot, 'Flagged by provider', 'Not flagged')
                   : 'Unknown'}
               </dd>
             </div>
             <div>
               <dt>Token extensions</dt>
-              <dd data-risk={decision?.riskAssessment.transferFeeOrHookRisk ?? 'unknown'}>
-                {decision
-                  ? riskFlagLabel(decision.riskAssessment.transferFeeOrHookRisk, 'Transfer fee or hook detected', 'Unknown (not reported)')
+              <dd data-risk={tokenDecision?.riskAssessment.transferFeeOrHookRisk ?? 'unknown'}>
+                {tokenDecision
+                  ? riskFlagLabel(tokenDecision.riskAssessment.transferFeeOrHookRisk, 'Transfer fee or hook detected', 'Unknown (not reported)')
                   : 'Unknown (not reported)'}
               </dd>
             </div>
             <div>
               <dt>Oldest returned pool</dt>
-              <dd>{decision ? formatPoolAge(decision.poolSummary.oldestPoolAgeHours) : 'Unknown'}</dd>
+              <dd>{tokenDecision ? formatPoolAge(tokenDecision.poolSummary.oldestPoolAgeHours) : 'Unknown'}</dd>
             </div>
           </dl>
         )}
       </section>
 
+      <section className="sr-section" aria-labelledby={`${id}-token-sounding`}>
+        <h4 id={`${id}-token-sounding`}>Token Sounding</h4>
+        {!tokenDecision ? <p role="status">{loading ? 'Checking token evidence…' : 'Token evidence unavailable. Refresh evidence to retry.'}</p> : (
+          <div className="sr-decision-band" data-verdict={tokenDecision.verdict}>
+            <div className="sr-verdict-row">
+              {(tokenRefused || !tokenDecision.reasons.length) && <p className="sr-verdict-summary">{tokenRefused ? 'Jupiter handoff blocked by token checks' : 'No token policy warnings detected.'}</p>}
+            </div>
+            {tokenDecision.reasons.length > 0 && <ul className="sr-reasons">
+              {tokenDecision.reasons.map((reason) => <li key={reason.code} data-severity={reason.severity}>
+                <strong>{reason.severity === 'refuse' ? 'Blocked:' : 'Caution:'}</strong> {reason.message}
+              </li>)}
+            </ul>}
+          </div>
+        )}
+      </section>
+
       <section className="sr-section sr-trade-review" aria-labelledby={`${id}-trade-review`}>
         <h4 id={`${id}-trade-review`}>Trade review (sell to USDC)</h4>
+        {!quoteLocked && !quoteEvaluated && !quoteLoading && <p className="sr-status-note" role="status">Not quoted</p>}
         <form
           className="sr-quote-form"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!quoteLoading) onFetchQuote()
+            if (!quoteLocked && !quoteLoading) onFetchQuote()
           }}
         >
           <label htmlFor={amountInputId}>Sell amount ({displaySymbol})</label>
@@ -513,13 +576,14 @@ export function SoundingDecisionView({
               autoComplete="off"
               spellCheck={false}
               value={amountInput}
+              disabled={quoteLocked}
               placeholder={decimals !== null ? `Amount in ${displaySymbol}` : 'Token decimals required'}
               onChange={(e) => onAmountChange(e.target.value)}
             />
             <button
               type="submit"
               className="ow-cta"
-              disabled={quoteLoading || recheckState.status === 'checking'}
+              disabled={quoteLocked || quoteLoading || recheckState.status === 'checking'}
             >
               {quoteLoading ? 'Getting quote…' : 'Get exit quote'}
             </button>
@@ -583,25 +647,16 @@ export function SoundingDecisionView({
           </div>
         )}
 
-        {!quoteMatchesInput && quote && (
+        {!quoteLocked && !quoteMatchesInput && quote && (
           <p className="sr-stale-banner" role="status">
             Sell amount changed. Fetch a fresh quote before proceeding.
           </p>
         )}
 
-        {decision && quoteEvaluated && (
-          <div className="sr-decision-band" data-verdict={decision.verdict}>
+        {quoteEvaluated && (
+          <div className="sr-decision-band" data-verdict={isRefused ? 'refuse' : decision?.executionReasons.length ? 'thin' : 'deep'}>
             <div className="sr-verdict-row">
-              <span className="sr-verdict-badge" data-verdict={decision.verdict}>
-                {verdictTitle(decision.verdict)}
-              </span>
-              <p className="sr-verdict-summary">
-                {isRefused
-                  ? 'Jupiter handoff blocked'
-                  : decision.verdict === 'deep'
-                    ? 'Conservative depth and security checks passed for this quote.'
-                    : primaryReason?.message ?? 'Proceed cautiously — verify trade terms on Jupiter.'}
-              </p>
+              <p className="sr-verdict-summary">{isRefused ? 'This sell can’t continue' : 'Quote check passed for this amount'}</p>
             </div>
 
             {visibleReasons.length > 0 && (
@@ -642,14 +697,6 @@ export function SoundingDecisionView({
               </div>
             )}
 
-            {recheckState.status === 'proceed' && isAuthorized && recheckState.externalUrl && (
-              <p className="sr-status-note" role="status">
-                {recheckState.message ?? 'Fresh quote verified.'}{' '}
-                <a href={recheckState.externalUrl} target="_blank" rel="noopener noreferrer">
-                  Open Jupiter ↗
-                </a>
-              </p>
-            )}
 
             {!isRefused && isAuthorized && recheckState.status !== 'requires_re_review' && (
               <div className="sr-handoff-actions">
@@ -711,7 +758,7 @@ export function EvidenceBody({
 }: {
   mint: string
   symbol: string
-  close: () => void
+  close?: () => void
   id: string
 }) {
   const [evidence, setEvidence] = useState<DecisionEvidence | null>(null)
@@ -787,7 +834,10 @@ export function EvidenceBody({
         }
       : null
 
-  const decision = evidence
+  const tokenDecision = evidence && !loading
+    ? evaluateSoundingDecision({ evidence, stage: 'token', quote: null })
+    : null
+  const decision = evidence && tokenDecision && tokenDecision.verdict !== 'refuse' && policyQuote
     ? evaluateSoundingDecision({
         evidence,
         requestedAmountAtomic: requestedAtomic ?? '',
@@ -811,7 +861,7 @@ export function EvidenceBody({
   }
 
   async function handleFetchQuote() {
-    if (quoteLoading) return
+    if (quoteLoading || !tokenDecision || tokenDecision.verdict === 'refuse') return
     const check = decimalAmountToAtomic(amountInput, decimals)
     if (!check.ok) {
       setInputError(check.error)
@@ -822,6 +872,7 @@ export function EvidenceBody({
     setRateLimitMessage(null)
     setNoRouteAtomic(null)
     setRecheckState({ status: 'idle', message: null, externalUrl: null })
+    setQuote(null)
     setQuoteLoading(true)
 
     quoteAbortRef.current?.abort()
@@ -868,7 +919,7 @@ export function EvidenceBody({
   }
 
   async function handleCheckAndOpen() {
-    if (!evidence || !quote || !decision || !quoteMatchesInput || recheckState.status === 'checking' || quoteLoading) {
+    if (!evidence || !tokenDecision || tokenDecision.verdict === 'refuse' || !quote || !decision?.handoff.authorized || !quoteMatchesInput || recheckState.status === 'checking' || quoteLoading) {
       return
     }
     setRecheckState({ status: 'checking', message: 'Rechecking live Jupiter quote…', externalUrl: null })
@@ -922,11 +973,7 @@ export function EvidenceBody({
         return
       }
 
-      setRecheckState({
-        status: 'proceed',
-        message: 'Fresh quote verified.',
-        externalUrl: cmp.externalUrl,
-      })
+      setRecheckState({ status: 'idle', message: null, externalUrl: null })
       window.open(cmp.externalUrl, '_blank', 'noopener,noreferrer')
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return

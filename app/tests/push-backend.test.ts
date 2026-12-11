@@ -266,7 +266,7 @@ describe('Web Push crypto, validation, storage, cron, and API security', () => {
     expect(confText).not.toContain(vapid.privateKey)
     expect(confText).not.toContain(CRON_SECRET)
 
-    const { subscription } = makeBrowserSubscription('https://fcm.googleapis.com/fcm/send/sub-auth-test')
+    const { subscription, ua, auth } = makeBrowserSubscription('https://fcm.googleapis.com/fcm/send/sub-auth-test')
     const watch = {
       mint: ACT_MINT,
       coinId: 'act-i-the-ai-prophecy',
@@ -311,7 +311,9 @@ describe('Web Push crypto, validation, storage, cron, and API security', () => {
     expect(badCron.status).toBe(401)
 
     // Cron tick queries CoinGecko once and pushes encrypted payload
-    const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+    let attempts = 0
+    let deliveredBody: string | undefined
+    const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
       const url = String(input)
       if (url.includes('pro-api.coingecko.com/api/v3/simple/price')) {
         return new Response(
@@ -322,6 +324,8 @@ describe('Web Push crypto, validation, storage, cron, and API security', () => {
         )
       }
       if (url === subscription.endpoint) {
+        if (++attempts === 1) return new Response(null, { status: 503 })
+        deliveredBody = JSON.parse(decryptRfc8291(Buffer.from(init?.body as Uint8Array), ua, auth)).body
         return new Response(null, { status: 201 })
       }
       return new Response('unexpected', { status: 500 })
@@ -341,7 +345,7 @@ describe('Web Push crypto, validation, storage, cron, and API security', () => {
     )
     expect(cronRes.status).toBe(200)
     const cronJson = (await cronRes.json()) as { notificationsSent: number; rulesEvaluated: number }
-    expect(cronJson.notificationsSent).toBe(1)
+    expect(cronJson.notificationsSent).toBe(0)
     expect(cronJson.rulesEvaluated).toBe(1)
     expect(JSON.stringify(cronJson)).not.toContain(subscription.endpoint)
     expect(JSON.stringify(cronJson)).not.toContain(vapid.privateKey)
@@ -364,8 +368,13 @@ describe('Web Push crypto, validation, storage, cron, and API security', () => {
       { env, store, fetchImpl: mockFetch, now: () => new Date('2026-12-09T10:06:05.000Z'), skipCronLock: true },
     )
     expect(repeatCron.status).toBe(200)
-    expect(await repeatCron.json()).toMatchObject({ notificationsSent: 0, rulesEvaluated: 1 })
-    expect(mockFetch.mock.calls.filter(([url]) => String(url) === subscription.endpoint)).toHaveLength(1)
+    expect(await repeatCron.json()).toMatchObject({ notificationsSent: 1, rulesEvaluated: 1 })
+    expect(deliveredBody).toBe('ACT moved +12.0% to $1.12 (vs. $1 baseline set Dec 9 UTC).')
+    const dedupedCron = await handlePushCronRequest(new Request('http://localhost/api/push/cron', {
+      method: 'POST', headers: { authorization: `Bearer ${CRON_SECRET}` },
+    }), { env, store, fetchImpl: mockFetch, now: () => new Date('2026-12-09T10:07:05.000Z'), skipCronLock: true })
+    expect(await dedupedCron.json()).toMatchObject({ notificationsSent: 0 })
+    expect(attempts).toBe(2)
 
     // Browser A syncs delete + new watch, then push service returns 410 -> auto-pruned
     const syncDel = await handlePushSubscriptionRequest(

@@ -17,8 +17,8 @@ export const DEFAULT_DECISION_POLICY_FLOORS = {
   refuseMinLargestPoolUsd: 5_000,
   deepMaxSizeToLargestPoolRatio: 0.01,
   refuseMaxSizeToLargestPoolRatio: 0.1,
-  deepMaxTop10SharePct: 35,
-  refuseTop10SharePct: 60,
+  deepMaxTop10SharePct: 50,
+  refuseTop10SharePct: 80,
   deepMinPoolAgeHours: 24,
 } as const
 
@@ -68,6 +68,7 @@ export interface TokenSecurityEvidence {
 }
 
 export interface DecisionPolicyInput {
+  stage?: 'token' | 'execution'
   inputMint: string
   requestedAmountAtomic: string
   now?: Date | string
@@ -95,6 +96,7 @@ export interface JupiterHandoffAuthorization {
 }
 
 export interface DecisionPolicyResult {
+  executionReasons: DecisionReason[]
   verdict: DecisionVerdict
   reasons: DecisionReason[]
   advisoryNotice: string
@@ -129,7 +131,11 @@ export function isValidAtomicAmount(value: unknown): value is string {
 }
 
 function buildJupiterPairExternalUrl(inputMint: string): string {
-  return `${JUPITER_WEB_SWAP_ORIGIN}/${encodeURIComponent(inputMint)}-${CANONICAL_SOLANA_USDC_MINT}`
+  const url = new URL(JUPITER_WEB_SWAP_ORIGIN)
+  // Jupiter's swap page reads the pair from sell/buy; the old path falls back to its default pair.
+  url.searchParams.set('sell', inputMint)
+  url.searchParams.set('buy', CANONICAL_SOLANA_USDC_MINT)
+  return url.toString()
 }
 
 function normalizeNonNegativeNumber(value: unknown): number | null {
@@ -267,6 +273,8 @@ function mapTransferHookRisk(flag: 'present' | 'not_detected' | 'unknown' | unde
 
 export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPolicyResult {
   const reasons: DecisionReason[] = []
+  const executionReasons: DecisionReason[] = []
+  const execution = input.stage !== 'token'
   const nowMs =
     input.now instanceof Date ? input.now.getTime() : input.now ? Date.parse(input.now) : Date.now()
   const maxQuoteAgeMs =
@@ -289,138 +297,140 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
       action: 'Provide a valid non-USDC Solana SPL mint address before requesting a sell quote.',
     })
   }
-  if (!isValidAtomicAmount(amount)) {
-    reasons.push({
-      code: 'invalid_amount',
-      severity: 'refuse',
-      message: 'Requested sell amount must be a positive SPL integer in smallest token units.',
-      action: 'Enter a valid positive integer sell size in atomic token units.',
-    })
-  }
-
-  const q = input.quote
-  if (!q) {
-    reasons.push({
-      code: 'quote_missing',
-      severity: 'refuse',
-      message: 'No Jupiter sell quote was provided.',
-      action: 'Fetch a fresh quote-only Swap v2 order before attempting handoff.',
-    })
-  } else if (q.status === 'no_route') {
-    reasons.push({
-      code: 'quote_no_route',
-      severity: 'refuse',
-      message: 'Jupiter returned no executable route to canonical USDC for this sell size.',
-      action: 'Do not proceed to swap; reduce size or verify active pool routing.',
-    })
-  } else if (q.status === 'unavailable') {
-    reasons.push({
-      code: 'quote_unavailable',
-      severity: 'refuse',
-      message: 'Jupiter quote service is currently unavailable.',
-      action: 'Retry quote retrieval once Jupiter Swap v2 responds.',
-    })
-  } else if (q.status !== 'quoted') {
-    reasons.push({
-      code: 'quote_unavailable',
-      severity: 'refuse',
-      message: 'Jupiter quote did not return a quoted status.',
-      action: 'Refresh quote retrieval before attempting handoff.',
-    })
-  } else {
-    if (q.inputMint !== mint || q.outputMint !== CANONICAL_SOLANA_USDC_MINT) {
-      reasons.push({
-        code: 'quote_mint_mismatch',
+  const q = execution ? input.quote : null
+  if (execution) {
+    if (!isValidAtomicAmount(amount)) {
+      executionReasons.push({
+        code: 'invalid_amount',
         severity: 'refuse',
-        message: 'Quote token pair does not match the validated input mint and canonical USDC.',
-        action: 'Discard this quote and request a fresh quote for the exact pair.',
-      })
-    }
-    if (q.requestedAmountAtomic !== amount) {
-      reasons.push({
-        code: 'quote_size_mismatch',
-        severity: 'refuse',
-        message: 'Quoted input amount does not match the exact requested sell size.',
-        action: 'Re-fetch a fresh quote tied to the exact requested atomic amount.',
-      })
-    }
-    const freshness = evaluateQuoteFreshness(q.fetchedAt, nowMs, maxQuoteAgeMs)
-    if (!freshness.fresh) {
-      reasons.push({
-        code: 'quote_stale',
-        severity: 'refuse',
-        message: 'Jupiter sell quote is stale or carries an invalid timestamp.',
-        action: 'Refresh the Jupiter sell quote before authorizing handoff.',
+        message: 'Requested sell amount must be a positive SPL integer in smallest token units.',
+        action: 'Enter a valid positive integer sell size in atomic token units.',
       })
     }
 
-    const outValid = isValidAtomicAmount(q.outAmountAtomic)
-    const minOutValid = isValidAtomicAmount(q.minimumOutAmountAtomic)
-    const hasOutUsdc = q.outUsdc !== null && q.outUsdc !== undefined
-    const outUsdcInconsistent =
-      hasOutUsdc &&
-      (typeof q.outUsdc !== 'number' ||
-        !Number.isFinite(q.outUsdc) ||
-        (typeof q.minimumOutUsdc === 'number' && Number.isFinite(q.minimumOutUsdc) && q.outUsdc < q.minimumOutUsdc))
-    if (!outValid || !minOutValid) {
-      reasons.push({
-        code: 'quote_zero_or_invalid_output',
+    if (!q) {
+      executionReasons.push({
+        code: 'quote_missing',
         severity: 'refuse',
-        message: 'Quote output or minimum output is zero or invalid.',
-        action: 'Do not proceed with a zero-output quote; try a valid sell size.',
+        message: 'No Jupiter sell quote was provided.',
+        action: 'Fetch a fresh quote-only Swap v2 order before attempting handoff.',
       })
-    } else if (BigInt(q.minimumOutAmountAtomic!) > BigInt(q.outAmountAtomic!) || outUsdcInconsistent) {
-      reasons.push({
-        code: 'quote_inconsistent_minimum_output',
+    } else if (q.status === 'no_route') {
+      executionReasons.push({
+        code: 'quote_no_route',
         severity: 'refuse',
-        message: 'Quoted minimum output exceeds expected output.',
-        action: 'Discard inconsistent quote data and re-query Jupiter.',
+        message: 'Jupiter returned no executable route to canonical USDC for this sell size.',
+        action: 'Do not proceed to swap; reduce size or verify active pool routing.',
       })
-    } else if (
-      typeof q.minimumOutUsdc !== 'number' ||
-      !Number.isFinite(q.minimumOutUsdc) ||
-      q.minimumOutUsdc < minOutUsdcFloor ||
-      Number(q.minimumOutAmountAtomic!) / USDC_ATOMIC_PER_UNIT < minOutUsdcFloor
-    ) {
-      reasons.push({
-        code: 'quote_below_output_floor',
+    } else if (q.status === 'unavailable') {
+      executionReasons.push({
+        code: 'quote_unavailable',
         severity: 'refuse',
-        message: `Quoted minimum output is below the conservative $${minOutUsdcFloor.toFixed(2)} USDC floor.`,
-        action: 'Increase sell size above dust levels or refuse execution.',
+        message: 'Jupiter quote service is currently unavailable.',
+        action: 'Retry quote retrieval once Jupiter Swap v2 responds.',
       })
-    }
-
-    const impact = q.priceImpactPctPoints
-    if (typeof impact !== 'number' || !Number.isFinite(impact)) {
-      reasons.push({
-        code: 'quote_price_impact_unavailable',
+    } else if (q.status !== 'quoted') {
+      executionReasons.push({
+        code: 'quote_unavailable',
         severity: 'refuse',
-        message: 'Quote price impact is missing or non-numeric.',
-        action: 'Refuse blind execution until price impact is reported.',
-      })
-    } else if (q.inUsdValue === 0 && impact <= -99) {
-      reasons.push({
-        code: 'quote_unpriced_or_total_loss',
-        severity: 'refuse',
-        message: 'Upstream reported zero input USD valuation and -100% price impact.',
-        action: 'Refuse handoff; verify pool pricing and token valuation before trading.',
+        message: 'Jupiter quote did not return a quoted status.',
+        action: 'Refresh quote retrieval before attempting handoff.',
       })
     } else {
-      const adverseImpactPct = impact < 0 ? Math.abs(impact) : 0
-      if (adverseImpactPct >= DEFAULT_DECISION_POLICY_FLOORS.refuseAdverseImpactPct) {
-        reasons.push({
-          code: 'severe_price_impact',
+      if (q.inputMint !== mint || q.outputMint !== CANONICAL_SOLANA_USDC_MINT) {
+        executionReasons.push({
+          code: 'quote_mint_mismatch',
           severity: 'refuse',
-          message: `Quoted adverse price impact (${adverseImpactPct.toFixed(2)}%) meets or exceeds the ${DEFAULT_DECISION_POLICY_FLOORS.refuseAdverseImpactPct}% refusal cap.`,
-          action: 'Split the sell into smaller tranches or refrain from selling into thin depth.',
+          message: 'Quote token pair does not match the validated input mint and canonical USDC.',
+          action: 'Discard this quote and request a fresh quote for the exact pair.',
         })
-      } else if (adverseImpactPct > DEFAULT_DECISION_POLICY_FLOORS.deepMaxAdverseImpactPct) {
-        reasons.push({
-          code: 'elevated_price_impact',
-          severity: 'caution',
-          message: `Quoted adverse price impact is ${adverseImpactPct.toFixed(2)}% (above the ${DEFAULT_DECISION_POLICY_FLOORS.deepMaxAdverseImpactPct}% Deep threshold).`,
-          action: 'Consider reducing sell size or verifying slippage tolerance before signing on Jupiter.',
+      }
+      if (q.requestedAmountAtomic !== amount) {
+        executionReasons.push({
+          code: 'quote_size_mismatch',
+          severity: 'refuse',
+          message: 'Quoted input amount does not match the exact requested sell size.',
+          action: 'Re-fetch a fresh quote tied to the exact requested atomic amount.',
         })
+      }
+      const freshness = evaluateQuoteFreshness(q.fetchedAt, nowMs, maxQuoteAgeMs)
+      if (!freshness.fresh) {
+        executionReasons.push({
+          code: 'quote_stale',
+          severity: 'refuse',
+          message: 'Jupiter sell quote is stale or carries an invalid timestamp.',
+          action: 'Refresh the Jupiter sell quote before authorizing handoff.',
+        })
+      }
+
+      const outValid = isValidAtomicAmount(q.outAmountAtomic)
+      const minOutValid = isValidAtomicAmount(q.minimumOutAmountAtomic)
+      const hasOutUsdc = q.outUsdc !== null && q.outUsdc !== undefined
+      const outUsdcInconsistent =
+        hasOutUsdc &&
+        (typeof q.outUsdc !== 'number' ||
+          !Number.isFinite(q.outUsdc) ||
+          (typeof q.minimumOutUsdc === 'number' && Number.isFinite(q.minimumOutUsdc) && q.outUsdc < q.minimumOutUsdc))
+      if (!outValid || !minOutValid) {
+        executionReasons.push({
+          code: 'quote_zero_or_invalid_output',
+          severity: 'refuse',
+          message: 'Quote output or minimum output is zero or invalid.',
+          action: 'Do not proceed with a zero-output quote; try a valid sell size.',
+        })
+      } else if (BigInt(q.minimumOutAmountAtomic!) > BigInt(q.outAmountAtomic!) || outUsdcInconsistent) {
+        executionReasons.push({
+          code: 'quote_inconsistent_minimum_output',
+          severity: 'refuse',
+          message: 'Quoted minimum output exceeds expected output.',
+          action: 'Discard inconsistent quote data and re-query Jupiter.',
+        })
+      } else if (
+        typeof q.minimumOutUsdc !== 'number' ||
+        !Number.isFinite(q.minimumOutUsdc) ||
+        q.minimumOutUsdc < minOutUsdcFloor ||
+        Number(q.minimumOutAmountAtomic!) / USDC_ATOMIC_PER_UNIT < minOutUsdcFloor
+      ) {
+        executionReasons.push({
+          code: 'quote_below_output_floor',
+          severity: 'refuse',
+          message: `Quoted minimum output is below the conservative $${minOutUsdcFloor.toFixed(2)} USDC floor.`,
+          action: 'Increase sell size above dust levels or refuse execution.',
+        })
+      }
+
+      const impact = q.priceImpactPctPoints
+      if (typeof impact !== 'number' || !Number.isFinite(impact)) {
+        executionReasons.push({
+          code: 'quote_price_impact_unavailable',
+          severity: 'refuse',
+          message: 'Quote price impact is missing or non-numeric.',
+          action: 'Refuse blind execution until price impact is reported.',
+        })
+      } else if (q.inUsdValue === 0 && impact <= -99) {
+        executionReasons.push({
+          code: 'quote_unpriced_or_total_loss',
+          severity: 'refuse',
+          message: 'Upstream reported zero input USD valuation and -100% price impact.',
+          action: 'Refuse handoff; verify pool pricing and token valuation before trading.',
+        })
+      } else {
+        const adverseImpactPct = impact < 0 ? Math.abs(impact) : 0
+        if (adverseImpactPct >= DEFAULT_DECISION_POLICY_FLOORS.refuseAdverseImpactPct) {
+          executionReasons.push({
+            code: 'severe_price_impact',
+            severity: 'refuse',
+            message: `Quoted adverse price impact (${adverseImpactPct.toFixed(2)}%) meets or exceeds the ${DEFAULT_DECISION_POLICY_FLOORS.refuseAdverseImpactPct}% refusal cap.`,
+            action: 'Split the sell into smaller tranches or refrain from selling into thin depth.',
+          })
+        } else if (adverseImpactPct > DEFAULT_DECISION_POLICY_FLOORS.deepMaxAdverseImpactPct) {
+          executionReasons.push({
+            code: 'elevated_price_impact',
+            severity: 'caution',
+            message: `Quoted adverse price impact is ${adverseImpactPct.toFixed(2)}% (above the ${DEFAULT_DECISION_POLICY_FLOORS.deepMaxAdverseImpactPct}% Deep threshold).`,
+            action: 'Consider reducing sell size or verifying slippage tolerance before signing on Jupiter.',
+          })
+        }
       }
     }
   }
@@ -568,16 +578,23 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
                   : null
         const sizeRatio = quoteUsd !== null && largestReserve > 0 ? quoteUsd / largestReserve : null
         if (sizeRatio !== null && sizeRatio > DEFAULT_DECISION_POLICY_FLOORS.refuseMaxSizeToLargestPoolRatio) {
-          reasons.push({
+          executionReasons.push({
             code: 'size_exceeds_pool_absorption_cap',
             severity: 'refuse',
             message: `Requested sell exceeds ${(DEFAULT_DECISION_POLICY_FLOORS.refuseMaxSizeToLargestPoolRatio * 100).toFixed(0)}% of the largest pool reserve.`,
             action: 'Reduce sell size to stay within conservative pool absorption bounds.',
           })
-        } else if (
+        } else if (sizeRatio !== null && sizeRatio > DEFAULT_DECISION_POLICY_FLOORS.deepMaxSizeToLargestPoolRatio) {
+          executionReasons.push({
+            code: 'size_above_deep_reserve_ratio',
+            severity: 'caution',
+            message: `The requested sell is above ${(DEFAULT_DECISION_POLICY_FLOORS.deepMaxSizeToLargestPoolRatio * 100).toFixed(0)}% of the largest reported pool reserve.`,
+            action: 'Review the quote and minimum output at this size.',
+          })
+        }
+        if (
           totalReserve < DEFAULT_DECISION_POLICY_FLOORS.deepMinTotalPoolsUsd ||
-          largestReserve < DEFAULT_DECISION_POLICY_FLOORS.deepMinLargestPoolUsd ||
-          (sizeRatio !== null && sizeRatio > DEFAULT_DECISION_POLICY_FLOORS.deepMaxSizeToLargestPoolRatio)
+          largestReserve < DEFAULT_DECISION_POLICY_FLOORS.deepMinLargestPoolUsd
         ) {
           reasons.push({
             code: 'thin_pool_liquidity',
@@ -596,16 +613,16 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
     reasons.push({
       code: 'holder_concentration_unknown',
       severity: 'caution',
-      message: 'Top-10 account concentration is unavailable.',
+      message: 'Top-10 non-pool concentration is unavailable.',
       action: 'Inspect top holder distribution before committing meaningful size.',
     })
   } else if (input.holders.status === 'empty') {
     holderConcentrationState = 'empty'
     reasons.push({
       code: 'holder_data_empty',
-      severity: 'refuse',
-      message: 'Top holder list returned empty.',
-      action: 'Refuse execution until holder distribution can be inspected.',
+      severity: 'caution',
+      message: 'No eligible holder accounts were returned.',
+      action: 'Inspect holder distribution before committing meaningful size.',
     })
   } else {
     const top10 = normalizeNonNegativeNumber(input.holders.top10SharePct)
@@ -623,14 +640,14 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
         reasons.push({
           code: 'extreme_holder_concentration',
           severity: 'refuse',
-          message: `Top-10 accounts hold ${top10.toFixed(1)}% of supply (accounts, not beneficial owners), exceeding the ${DEFAULT_DECISION_POLICY_FLOORS.refuseTop10SharePct}% refusal ceiling.`,
+          message: `Sounding conservative policy: ≥${DEFAULT_DECISION_POLICY_FLOORS.refuseTop10SharePct}% top-10 non-pool concentration blocks handoff (${top10}% of supply reported).`,
           action: 'Refuse handoff due to extreme supply concentration.',
         })
       } else if (top10 >= DEFAULT_DECISION_POLICY_FLOORS.deepMaxTop10SharePct) {
         reasons.push({
           code: 'elevated_holder_concentration',
           severity: 'caution',
-          message: `Top-10 accounts hold ${top10.toFixed(1)}% of supply (above the ${DEFAULT_DECISION_POLICY_FLOORS.deepMaxTop10SharePct}% Deep threshold).`,
+          message: `Elevated top-10 non-pool concentration (${top10}% of supply).`,
           action: 'Keep sell size conservative and watch for large-holder exits.',
         })
       }
@@ -652,6 +669,7 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
     holderConcentrationState === 'unknown' ||
     poolAgeState === 'unknown'
 
+  reasons.push(...executionReasons)
   const hasRefuse = reasons.some((r) => r.severity === 'refuse')
   const hasCaution = reasons.some((r) => r.severity === 'caution')
 
@@ -676,6 +694,7 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
   return {
     verdict,
     reasons: orderedReasons,
+    executionReasons: orderedReasons.filter((reason) => executionReasons.includes(reason)),
     advisoryNotice: 'Sounding is a decision aid computed from public data. A clean reading is not a guarantee.',
     riskAssessment: {
       mintAuthority,

@@ -203,6 +203,8 @@ export interface StoredHolderConcentrationWatchRule {
   direction: HolderConcentrationDirection
   thresholdPct: number
   baseline: WatchHolderConcentrationSnapshot | null
+  filteredBaseline?: WatchHolderConcentrationSnapshot
+  baselineHistory?: { at: string; note: string }
   baselineSource?: BaselineSource
   lastObservation: WatchHolderConcentrationSnapshot | null
   inThresholdCrossed: boolean
@@ -250,7 +252,7 @@ export type PoolReserveMetricObservation =
   | { status: 'error'; error: string }
 
 export type HolderConcentrationMetricObservation =
-  | { status: 'ok'; top10SharePct: number | null; count: number; updatedAt: string | null }
+  | { status: 'ok'; metricVersion?: 'non_pool_top10_v1'; top10SharePct: number | null; count: number; updatedAt: string | null }
   | { status: 'empty'; updatedAt: string | null }
   | { status: 'error'; error: string }
 

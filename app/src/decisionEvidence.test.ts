@@ -228,6 +228,7 @@ describe('readDecisionEvidence independent reads', () => {
     const reader = createDecisionEvidenceReader({ baseUrl: '/api/coingecko', fetchImpl: fetchMock })
     const result = await reader.readDecisionEvidence(ACT_MINT)
 
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/top_holders?holders=40'))).toBe(true)
     expect(result.mint).toBe(ACT_MINT)
     expect(result.identity).toEqual({
       mint: ACT_MINT,
@@ -305,7 +306,7 @@ describe('readDecisionEvidence independent reads', () => {
             headers: { 'content-type': 'application/json' },
           })
         }
-        return new Response(JSON.stringify({ data: { attributes: { holders: [{ address: OTHER_ADDRESS, percentage: '25.5' }], last_updated_at: '2026-12-09T18:55:00Z' } } }), {
+        return new Response(JSON.stringify({ data: { attributes: { holders: [{ address: ACT_MINT, percentage: '40' }, { address: OTHER_ADDRESS, percentage: '25.5' }], last_updated_at: '2026-12-09T18:55:00Z' } } }), {
           status: 200,
           headers: { 'content-type': 'application/json', 'x-sounding-data-source': 'pro' },
         })
@@ -325,5 +326,6 @@ describe('readDecisionEvidence independent reads', () => {
     const updated = mergeDecisionEvidenceLeg(initial, 'topHolders', retriedHolders)
     expect(updated.legs.pools).toBe(initial.legs.pools)
     expect(updated.legs.topHolders.data?.share).toBeCloseTo(25.5)
+    expect(updated.legs.topHolders.data?.filtered).toMatchObject({ coverage: 'partial', eligibleCount: 1, rawTop10Pct: 65.5, excludedSummary: { pool: { count: 1, sharePct: 40 } } })
   })
 })

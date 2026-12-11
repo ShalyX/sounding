@@ -8,6 +8,7 @@ import './workspace.css'
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 7 })
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+const baselineDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const rules = [0.1, 1, 5, 10]
 
 function moved(watch: WatchEntry) { return watch.status === 'moved' && !hasNoNewSourceUpdate(watch) }
@@ -46,6 +47,7 @@ export function WatchboardView(props: WatchboardViewProps) {
   const samplesLoaded = SAMPLE_PRESETS.every(p => watches.some(w => w.mint === p.mint))
   const checked = refreshState.lastCheckedAt ? Date.parse(refreshState.lastCheckedAt) : NaN
   const visibleStage = selected && selected.mint === inspectionMint ? stage : 'list'
+  const baselineAt = Date.parse(selected?.baseline?.observedAt ?? '')
   const refreshing = refreshState.kind === 'loading'
 
   useLayoutEffect(() => {
@@ -91,8 +93,16 @@ export function WatchboardView(props: WatchboardViewProps) {
             {(selected.status === 'stale' || selected.status === 'unavailable') && <p className="ow-error" role="status">{selected.status === 'stale' ? 'Stale quote. Showing the last known price.' : 'No quote available.'}</p>}
             <MintChange watch={selected} embedded />
             <button className="ow-cta" ref={evidenceButton} type="button" onClick={() => setStage('evidence')}>Read the sounding <span aria-hidden="true">→</span></button>
-            <details className="ow-settings"><summary>Watch settings</summary><label htmlFor="ow-threshold">Price threshold</label><select id="ow-threshold" value={selected.thresholdPct} onChange={e => onThresholdChange(selected.mint, Number(e.target.value))}>{(rules.includes(selected.thresholdPct) ? rules : [...rules,selected.thresholdPct]).map(pct => <option key={pct} value={pct}>±{pct}%</option>)}</select><p className="ow-mint">Mint: <code>{selected.mint}</code></p>
-              <div><button className="ow-text" type="button" disabled={!selected.latest || selected.status === 'stale' || selected.status === 'unavailable'} onClick={() => onResetBaseline(selected.mint)}>Reset baseline</button><button className="ow-text" type="button" onClick={() => { pendingFocus.current = 'add'; setStage('list'); onRemoveMint(selected.mint) }}>Remove watch</button></div>
+            <details className="ow-settings"><summary>Watch settings</summary><label htmlFor="ow-threshold">Price threshold</label><select id="ow-threshold" aria-describedby="ow-price-baseline" value={selected.thresholdPct} onChange={e => onThresholdChange(selected.mint, Number(e.target.value))}>{(rules.includes(selected.thresholdPct) ? rules : [...rules,selected.thresholdPct]).map(pct => <option key={pct} value={pct}>±{pct}%</option>)}</select>
+              <p className="ow-mint ow-baseline">
+                <span id="ow-price-baseline" role="status">{selected.baseline ? <>Baseline: {currency.format(selected.baseline.priceUsd)}{Number.isFinite(baselineAt) && <> (<time dateTime={selected.baseline.observedAt}>{`set ${baselineDay.format(baselineAt)}, ${clock.format(baselineAt)} UTC`}</time>)</>}</> : 'Baseline: waiting for the first price'}</span>
+
+              </p>
+              <p className="ow-mint">Mint: <code>{selected.mint}</code></p>
+              <div className="ow-watch-actions">
+                {selected.baseline && <button className="ow-text" type="button" disabled={!selected.latest || selected.status === 'stale' || selected.status === 'unavailable'} onClick={() => onResetBaseline(selected.mint)}>Reset baseline</button>}
+                <button className="ow-text" type="button" onClick={() => { pendingFocus.current = 'add'; setStage('list'); onRemoveMint(selected.mint) }}>Remove watch</button>
+              </div>
               {props.renderWatchAlertSettings?.(selected)}
             </details>
           </Fragment>}

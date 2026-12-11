@@ -224,14 +224,6 @@ export function StructuralWatchSettings({
       setFormError(`Rule limit reached (${totalRuleCount} / ${maxRules}). Remove a rule first.`)
       return
     }
-    const baseline =
-      holderState.kind === 'ready' && holderState.data.top10SharePct !== null
-        ? {
-            top10SharePct: holderState.data.top10SharePct,
-            observedAt: holderState.observedAt,
-            upstreamUpdatedAt: holderState.data.updatedAt,
-          }
-        : null
     onSaveRule({
       ruleId: buildHolderConcentrationRuleId(watch.mint, holderDirection),
       metric: 'holder_concentration',
@@ -241,7 +233,7 @@ export function StructuralWatchSettings({
       name: watch.name,
       direction: holderDirection,
       thresholdPct: clampHolderThreshold(parsedPct),
-      baseline,
+      baseline: null,
     })
   }
 
@@ -300,13 +292,9 @@ export function StructuralWatchSettings({
                 )}
                 {rule.metric === 'holder_concentration' && (
                   <>
-                    <strong>Top-10 holders</strong>
+                    <strong>Top 10 non-pool accounts</strong>
                     <span>{rule.direction === 'above' ? `Above ${rule.thresholdPct}%` : `Below ${rule.thresholdPct}%`}</span>
-                    <small>
-                      {rule.baseline
-                        ? `Baseline ${rule.baseline.top10SharePct.toFixed(2)}%`
-                        : 'Server captures baseline on first check'}
-                    </small>
+                    <small>Server records the first complete reading without notifying.</small>
                   </>
                 )}
                 {rule.metric === 'volume_spike' && (
@@ -459,7 +447,7 @@ export function StructuralWatchSettings({
             {holderState.kind === 'ready' && (
               <p className="ow-rule-note" role="status">
                 {holderState.data.top10SharePct !== null
-                  ? `Current top-10 share: ${holderState.data.top10SharePct.toFixed(2)}% (captured as baseline).`
+                  ? `Current share of total supply: ${holderState.data.top10SharePct.toFixed(2)}%${holderState.data.count < 10 ? ` (partial: ${holderState.data.count} of 10 accounts; not used for alerts)` : ''}.`
                   : 'Top-10 share not available right now — server will capture baseline on first valid check.'}
               </p>
             )}

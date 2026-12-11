@@ -132,6 +132,8 @@ describe('Watchboard & Rip navigation rendering', () => {
     expect(htmlMoved).toContain('Retry')
     expect(htmlMoved).toContain('CoinGecko public API')
     expect(htmlMoved).toContain('<summary>Watch settings</summary>')
+    expect(htmlMoved).toContain('set Dec 9, 01:00 UTC')
+    expect(htmlMoved).toMatch(/<div class="ow-watch-actions"><button[^>]*>Reset baseline<\/button><button[^>]*>Remove watch<\/button><\/div>/)
     expect(htmlMoved).toContain('Read the sounding')
     expect(htmlMoved).not.toContain('View price change')
   })

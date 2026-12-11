@@ -156,7 +156,7 @@ export function summarizePools(
     }
   }
 
-  const rows = poolsLeg.data
+  const rows = poolsLeg.data.slice(0, 3)
   const knownReserves = rows
     .map((p) => p.reserve)
     .filter((r): r is number => typeof r === 'number' && Number.isFinite(r) && r >= 0)
@@ -190,6 +190,9 @@ export function summarizePools(
 export function summarizeHolders(
   holdersLeg: EvidenceLegResult<HolderEvidence>,
 ): { holderSummary: HolderSummary; holders: HolderConcentrationEvidence } {
+  if (holdersLeg.status === 'ready' && holdersLeg.data.rankedPayload !== undefined && !holdersLeg.data.filtered) {
+    return { holderSummary: { coverage: 'unavailable', count: 0, sharePct: null, updatedAt: null }, holders: { status: 'unavailable' } }
+  }
   if (holdersLeg.status === 'empty' || (holdersLeg.status === 'ready' && holdersLeg.data.count === 0)) {
     return {
       holderSummary: {
@@ -256,6 +259,7 @@ export function mapSecurityEvidence(
 
 export function evaluateSoundingDecision(params: {
   evidence: DecisionEvidence
+  stage?: 'token' | 'execution'
   requestedAmountAtomic?: string | null
   quote: SellQuoteEvidence | null
   now?: Date | string
@@ -276,6 +280,7 @@ export function evaluateSoundingDecision(params: {
   )
 
   const policy = evaluateDecisionPolicy({
+    stage: params.stage,
     inputMint: params.evidence.mint,
     requestedAmountAtomic: params.requestedAmountAtomic ?? '',
     now: params.now,
@@ -293,7 +298,7 @@ export function evaluateSoundingDecision(params: {
     reasons.push({
       code: 'holder_concentration_partial',
       severity: 'caution',
-      message: `Top holder coverage is partial (${holderSummary.count} of 10 requested accounts returned); not verified for Deep coverage.`,
+      message: `Top holder coverage is partial (${holderSummary.count} of 10 eligible accounts); not verified for Deep coverage.`,
       action: 'Inspect top holder distribution manually before trading larger size.',
     })
   }
@@ -321,6 +326,7 @@ export function evaluateSoundingDecision(params: {
 
   return {
     ...policy,
+    verdict: policy.verdict === 'deep' && reasons.some((reason) => reason.severity === 'caution') ? 'thin' : policy.verdict,
     reasons,
     honeypotRisk,
     poolSummary,

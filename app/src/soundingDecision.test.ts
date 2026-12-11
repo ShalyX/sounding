@@ -258,7 +258,7 @@ describe('evidence mapping and honeypot coordination', () => {
         dataSource: 'pro',
         endpoint: '/top_holders',
         checkedAt: NOW_ISO,
-        data: { count: 4, share: 18.2, updatedAt: NOW_ISO },
+        data: { count: 4, share: 90, updatedAt: NOW_ISO },
       },
     })
 
@@ -286,6 +286,7 @@ describe('evidence mapping and honeypot coordination', () => {
     expect(decision.verdict).toBe('thin')
     expect(decision.holderSummary.coverage).toBe('partial')
     expect(decision.riskAssessment.holderConcentrationState).toBe('unknown')
+    expect(decision.reasons.some((r) => r.code === 'extreme_holder_concentration')).toBe(false)
     expect(decision.reasons.some((r) => /4 of 10/i.test(r.message))).toBe(true)
   })
 })

@@ -305,6 +305,15 @@ function syncHolderConcentrationRule(
     }
   }
 
+  if (existing.filteredBaseline) {
+    const latest = existing.lastObservation ?? existing.filteredBaseline
+    return {
+      ...existing, coinId: incoming.coinId ?? null, symbol: incoming.symbol, name: incoming.name,
+      direction, thresholdPct: incoming.thresholdPct,
+      inThresholdCrossed: isHolderConcentrationCrossed(latest.top10SharePct, incoming.thresholdPct, direction),
+    }
+  }
+
   const sameTarget = existing.direction === direction
   const keepServerBaseline =
     sameTarget && incoming.baseline === null && existing.baselineSource === 'server' && existing.baseline !== null
@@ -918,6 +927,24 @@ function evaluateHolderConcentrationRule(
       shouldNotify: false,
       movedPct: null,
       skipReason: 'stale_observation',
+    }
+  }
+
+  if (observation.metricVersion === 'non_pool_top10_v1') {
+    if (observation.count < 10) {
+      return { nextRule: { ...rule, lastCheckedAt: checkedAtIso, lastError: 'Filtered holder coverage is partial.' }, shouldNotify: false, movedPct: null, skipReason: 'partial_holder_coverage' }
+    }
+    if (!rule.filteredBaseline) {
+      const snapshot = { top10SharePct: observation.top10SharePct, observedAt: checkedAtIso, upstreamUpdatedAt: new Date(upstreamMs).toISOString() }
+      return {
+        nextRule: {
+          ...rule, baseline: snapshot, filteredBaseline: snapshot, lastObservation: snapshot, baselineSource: 'server' as const,
+          baselineHistory: { at: checkedAtIso, note: 'Rebaselined to non-pool top-10 metric' },
+          inThresholdCrossed: isHolderConcentrationCrossed(snapshot.top10SharePct, rule.thresholdPct, rule.direction),
+          lastCheckedAt: checkedAtIso, lastError: null,
+        },
+        shouldNotify: false, movedPct: null, skipReason: 'holder_metric_rebaselined',
+      }
     }
   }
 

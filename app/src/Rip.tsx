@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { OpenWatchLanding } from './OpenWatchLanding'
 import { Watchboard } from './Watchboard'
+import { EvidenceBody } from './SoundingReading'
 import { parseRoute, type AppRoute } from './watchboardModel'
 import './rip.css'
 import './interaction.css'
@@ -23,7 +24,7 @@ export function Rip() {
     previousView.current = route.view
     if (previous === route.view) return
     if (route.view === 'watchboard') watchboardHeading.current?.focus()
-    else if (previous) landingHeading.current?.focus()
+    else if (route.view === 'landing' && previous) landingHeading.current?.focus()
   }, [route.view])
 
   useEffect(() => {
@@ -62,11 +63,11 @@ export function Rip() {
   }
 
   return <div className="shell">
-    <a className="ow-skip" href={route.view === 'landing' ? '#overview-content' : '#watchboard-title'} onClick={e => {
+    <a className="ow-skip" href={route.view === 'landing' ? '#overview-content' : route.view === 'ticket' ? '#shared-ticket-heading' : '#watchboard-title'} onClick={e => {
       e.preventDefault()
       const target = route.view === 'landing' ? landingHeading.current : watchboardHeading.current
       if (target?.getClientRects().length) target.focus()
-      else document.querySelector<HTMLElement>('#selected-reading-title, #ow-evidence-heading')?.focus()
+      else document.querySelector<HTMLElement>(route.view === 'ticket' ? '#shared-ticket-heading' : '#selected-reading-title, #ow-evidence-heading')?.focus()
     }}>Skip to content</a>
     <header className="top">
       <a className="brand" href="#/" onClick={(e) => { e.preventDefault(); activateLanding() }}>SOUNDING</a>
@@ -99,11 +100,15 @@ export function Rip() {
     <div className="wb-wrap" hidden={route.view !== 'watchboard'}>
       <Watchboard
         active={route.view === 'watchboard'}
-        selectedMintFromHash={route.selectedMint}
+        selectedMintFromHash={route.view === 'watchboard' ? route.selectedMint : null}
         headingRef={watchboardHeading}
         onSelectMintHash={handleSelectMintHash}
       />
     </div>
+    {route.view === 'ticket' && <main className="wb-wrap">
+      <a className="ow-text" href="#/watch">← Watchboard</a>
+      <EvidenceBody key={route.selectedMint} mint={route.selectedMint} symbol="Token" id="shared-ticket" />
+    </main>}
     {route.view === 'landing' && <footer>Sounding · Solana market watch</footer>}
   </div>
 }

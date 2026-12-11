@@ -310,7 +310,7 @@ describe('api/jupiter Swap v2 quote-only upstream integration', () => {
     })
     expect(decision.verdict).toBe('deep')
     expect(decision.handoff.authorized).toBe(true)
-    expect(decision.handoff.externalUrl).toBe(`https://jup.ag/swap/${ACT_MINT}-${CANONICAL_SOLANA_USDC_MINT}`)
+    expect(decision.handoff.externalUrl).toBe(`https://jup.ag/swap?sell=${ACT_MINT}&buy=${CANONICAL_SOLANA_USDC_MINT}`)
     expect(decision.handoff.quotedMinimumOutputAmountAtomic).toBe('1155330')
   })
 })

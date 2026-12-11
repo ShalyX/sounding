@@ -145,7 +145,7 @@ describe('decisionPolicy deterministic Deep / Thin / Refuse verdicts and risk se
     expect(result.handoff.executionModel).toBe('user_signed_on_jupiter')
     expect(result.handoff.amountBoundInUrl).toBe(false)
     expect(result.handoff.externalUrl).toBe(
-      `https://jup.ag/swap/${ACT_MINT}-${CANONICAL_SOLANA_USDC_MINT}`,
+      `https://jup.ag/swap?sell=${ACT_MINT}&buy=${CANONICAL_SOLANA_USDC_MINT}`,
     )
     expect(result.handoff.quotedInputAmountAtomic).toBe('100000000')
     expect(result.handoff.note.toLowerCase()).toContain('does not')
@@ -171,7 +171,7 @@ describe('decisionPolicy deterministic Deep / Thin / Refuse verdicts and risk se
     expect(unknownSecurity.riskAssessment.freezeAuthority).toBe('not_detected')
     expect(unknownSecurity.handoff.authorized).toBe(true)
     expect(unknownSecurity.handoff.externalUrl).toBe(
-      `https://jup.ag/swap/${ACT_MINT}-${CANONICAL_SOLANA_USDC_MINT}`,
+      `https://jup.ag/swap?sell=${ACT_MINT}&buy=${CANONICAL_SOLANA_USDC_MINT}`,
     )
     expect(unknownSecurity.reasons.some((r) => r.code === 'mint_authority_unknown')).toBe(true)
     expect(JSON.stringify(unknownSecurity)).not.toMatch(/\bsafe\b/i)
@@ -180,7 +180,7 @@ describe('decisionPolicy deterministic Deep / Thin / Refuse verdicts and risk se
       baseInput({
         quote: { ...baseInput().quote!, priceImpactPctPoints: -4.2 },
         liquidity: { status: 'available', totalTopPoolsReserveUsd: 30_000, largestPoolReserveUsd: 20_000 },
-        holders: { status: 'available', top10SharePct: 44 },
+        holders: { status: 'available', top10SharePct: 50 },
       }),
     )
     expect(moderateThin.verdict).toBe('thin')
@@ -188,6 +188,18 @@ describe('decisionPolicy deterministic Deep / Thin / Refuse verdicts and risk se
     expect(moderateThin.reasons.some((r) => r.code === 'elevated_price_impact')).toBe(true)
     expect(moderateThin.reasons.some((r) => r.code === 'thin_pool_liquidity')).toBe(true)
     expect(moderateThin.reasons.some((r) => r.code === 'elevated_holder_concentration')).toBe(true)
+  })
+
+  it.each([[49.99, 'deep'], [50, 'thin'], [79.99, 'thin'], [80, 'refuse']] as const)('assigns the filtered holder policy at %s%%', (pct, verdict) => {
+    const result = evaluateDecisionPolicy(baseInput({ holders: { status: 'available', top10SharePct: pct } }))
+    expect(result.verdict).toBe(verdict)
+    expect(result.handoff.authorized).toBe(verdict !== 'refuse')
+  })
+
+  it.each(['empty', 'unavailable'] as const)('warns without blocking when holder coverage is %s', status => {
+    const result = evaluateDecisionPolicy(baseInput({ holders: { status } }))
+    expect(result.verdict).toBe('thin')
+    expect(result.handoff.authorized).toBe(true)
   })
 
   it('returns Refuse and blocks Jupiter URL on positive security risk, extreme concentration, negligible liquidity, or severe price impact', () => {
@@ -214,7 +226,7 @@ describe('decisionPolicy deterministic Deep / Thin / Refuse verdicts and risk se
 
     const extremeConcentration = evaluateDecisionPolicy(
       baseInput({
-        holders: { status: 'available', top10SharePct: 61.5 },
+        holders: { status: 'available', top10SharePct: 80 },
       }),
     )
     expect(extremeConcentration.verdict).toBe('refuse')

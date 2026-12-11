@@ -1,8 +1,9 @@
+import type { FilteredHolderConcentration } from '../../api/_lib/holderFilter'
 import { coingeckoClient } from './coingecko'
 import { isValidSolanaMint } from './watchboardModel'
 
 export interface PoolEvidence { address: string | null; name: string; reserve: number | null; createdAt: string | null }
-export interface HolderEvidence { count: number; share: number | null; updatedAt: string | null }
+export interface HolderEvidence { count: number; share: number | null; updatedAt: string | null; rankedPayload?: unknown; filtered?: FilteredHolderConcentration }
 
 function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -13,10 +14,10 @@ function decimal(value: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null
 }
 
-export function parsePools(payload: unknown): PoolEvidence[] {
+export function parsePools(payload: unknown, limit = 3): PoolEvidence[] {
   const rows = obj(payload).data
   if (!Array.isArray(rows)) throw new Error('Invalid pool response.')
-  return rows.slice(0, 3).map((row) => {
+  return rows.slice(0, limit).map((row) => {
     const a = obj(obj(row).attributes)
     if (!Object.keys(a).length) throw new Error('Invalid pool record.')
     const address = typeof a.address === 'string' && isValidSolanaMint(a.address) ? a.address : null

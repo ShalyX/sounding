@@ -1,4 +1,5 @@
 import { coingeckoClient } from './coingecko'
+import { filterHolderConcentration, getHolderPoolAddresses } from '../../api/_lib/holderFilter'
 import { isValidSolanaMint } from './watchboardModel'
 
 export const NON_PRICE_RULES_STORAGE_KEY = 'sounding.watch-rules.v1'
@@ -412,10 +413,11 @@ export async function fetchHolderBaselineForMint(
   mint: string,
   signal?: AbortSignal,
 ): Promise<HolderBaselineOption> {
-  const payload = await coingeckoClient.request<unknown>(
-    `onchain/networks/solana/tokens/${encodeURIComponent(mint)}/top_holders`,
-    { holders: 10 },
-    signal,
-  )
-  return parseHolderBaselineOption(payload)
+  const tokenPath = `onchain/networks/solana/tokens/${encodeURIComponent(mint)}`
+  const [holders, pools] = await Promise.all([
+    coingeckoClient.request<unknown>(`${tokenPath}/top_holders`, { holders: 40 }, signal),
+    coingeckoClient.request<unknown>(`${tokenPath}/pools`, undefined, signal),
+  ])
+  const filtered = filterHolderConcentration(holders, getHolderPoolAddresses(pools))
+  return { top10SharePct: filtered.filteredTop10Pct, count: filtered.eligibleCount, updatedAt: filtered.updatedAt }
 }

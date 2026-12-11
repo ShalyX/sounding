@@ -1,10 +1,11 @@
+import { filterHolderConcentration } from '../../api/_lib/holderFilter'
 import {
   CoingeckoProxyError,
   getProxyBase,
   type CoingeckoDataSource,
   type CoingeckoErrorKind,
 } from './coingecko'
-import { parseHolders, parsePools, type HolderEvidence, type PoolEvidence } from './evidence'
+import { parsePools, type HolderEvidence, type PoolEvidence } from './evidence'
 import { isValidSolanaMint } from './watchboardModel'
 
 const DEFAULT_TIMEOUT_MS = 12_000
@@ -755,15 +756,18 @@ export function createDecisionEvidenceReader(options: DecisionEvidenceReaderOpti
         return (await fetchLeg(
           `onchain/networks/solana/tokens/${encodedMint}/pools`,
           undefined,
-          parsePools,
+          (payload) => parsePools(payload, Infinity),
           (data) => (data.length === 0 ? 'No pools returned for this mint.' : null),
           signal,
         )) as DecisionEvidenceLegs[K]
       case 'topHolders':
         return (await fetchLeg(
           `onchain/networks/solana/tokens/${encodedMint}/top_holders`,
-          { holders: 10 },
-          parseHolders,
+          { holders: 40 },
+          (payload): HolderEvidence => {
+            const filtered = filterHolderConcentration(payload, [])
+            return { count: filtered.sourceCount, share: filtered.rawTop10Pct, updatedAt: filtered.updatedAt, rankedPayload: payload }
+          },
           (data) => (data.count === 0 ? 'No holder records returned for this mint.' : null),
           signal,
         )) as DecisionEvidenceLegs[K]
@@ -796,7 +800,7 @@ export function createDecisionEvidenceReader(options: DecisionEvidenceReaderOpti
         market,
         ohlcv7d,
         pools,
-        topHolders,
+        topHolders: applyHolderPoolFilter(topHolders, pools),
       },
     }
   }
@@ -829,6 +833,15 @@ export function deriveDecisionIdentity(
   }
 }
 
+function applyHolderPoolFilter(holders: DecisionEvidenceLegs['topHolders'], pools: DecisionEvidenceLegs['pools']): DecisionEvidenceLegs['topHolders'] {
+  if (holders.status !== 'ready' || holders.data.rankedPayload === undefined) return holders
+  if (pools.status !== 'ready' && pools.status !== 'empty') {
+    return { ...holders, data: { ...holders.data, filtered: undefined, count: 0, share: null } }
+  }
+  const filtered = filterHolderConcentration(holders.data.rankedPayload, (pools.data ?? []).flatMap(pool => pool.address ? [pool.address] : []))
+  return { ...holders, data: { ...holders.data, filtered, count: filtered.eligibleCount, share: filtered.filteredTop10Pct } }
+}
+
 export function mergeDecisionEvidenceLeg<K extends DecisionLegKey>(
   current: DecisionEvidence,
   leg: K,
@@ -838,6 +851,7 @@ export function mergeDecisionEvidenceLeg<K extends DecisionLegKey>(
     ...current.legs,
     [leg]: result,
   }
+  if (leg === 'pools' || leg === 'topHolders') nextLegs.topHolders = applyHolderPoolFilter(nextLegs.topHolders, nextLegs.pools)
   return {
     ...current,
     checkedAt: result.checkedAt,

@@ -158,6 +158,26 @@ function makeQuote(overrides: Partial<JupiterSellQuoteSuccess> = {}): JupiterSel
 }
 
 describe('SoundingReading and SoundingDecisionView', () => {
+  it.each([false, true])('separates token screening from an unrequested quote (flagged=%s)', (flagged) => {
+    const evidence = makeEvidence()
+    evidence.legs.tokenInfo.data!.isHoneypot = flagged
+    const html = renderToStaticMarkup(<SoundingDecisionView
+      mint={ACT_MINT} symbol="ACT" evidence={evidence} loading={false} retryingLegs={{}}
+      amountInput="" inputError={null} quote={null} quoteMatchesInput={false} quoteLoading={false}
+      quoteError={null} rateLimitMessage={null} decision={null}
+      recheckState={{ status: 'idle', message: null, externalUrl: null }}
+      onAmountChange={() => {}} onFetchQuote={() => {}} onRetryLeg={() => {}}
+      onRefreshAll={() => {}} onCheckAndOpen={() => {}} onResetRecheck={() => {}}
+    />)
+    expect(html).toContain('Token Sounding')
+    expect(html).toMatch(flagged ? /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Refuse.*?Honeypot flagged/ : /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Thin/)
+    expect(html).toContain(flagged ? 'Refuse' : 'Thin')
+    expect(html).toContain(flagged ? 'Jupiter handoff blocked' : 'Not quoted')
+    expect(html).not.toContain('No Jupiter sell quote was provided')
+    expect(html).not.toContain('positive SPL integer')
+    expect(/<input[^>]*disabled/.test(html)).toBe(flagged)
+  })
+
   it('renders the renamed Sounding decision toggle button without debug jargon', () => {
     const html = renderToStaticMarkup(<SoundingReading mint={ACT_MINT} symbol="ACT" />)
     expect(html).toContain('Sounding decision')
@@ -215,10 +235,11 @@ describe('SoundingReading and SoundingDecisionView', () => {
     expect(html).toContain('Thin')
     expect(html).toContain('Get exit quote')
     expect(html).toContain('Check &amp; open Jupiter')
+    expect(html).toContain('aria-label="Copy ticket link"')
     expect(html).toContain('12.5 USDC')
     expect(html).toContain('12.375 USDC')
     expect(html).toContain('1 pool missing reserve')
-    expect(html).toContain('Verified top-10')
+    expect(html).toContain('10 eligible accounts')
     expect(html).toContain('Sounding never accesses keys or moves funds')
     expect(html).not.toContain('dataSource')
     expect(html).not.toContain('/onchain/networks')

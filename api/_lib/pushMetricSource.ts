@@ -8,6 +8,7 @@ import type {
   WatchMetric,
 } from './pushTypes.js'
 import { SOLANA_MINT_RE } from './pushValidation.js'
+import { filterHolderConcentration, getHolderPoolAddresses } from './holderFilter.js'
 
 export const COINGECKO_PUBLIC_API_BASE = 'https://api.coingecko.com/api/v3'
 export const COINGECKO_PRO_API_BASE = 'https://pro-api.coingecko.com/api/v3'
@@ -191,7 +192,7 @@ function buildMetricEndpoint(apiBase: string, key: MintMetricKey): string {
     case 'pool_reserve':
       return `${apiBase}/onchain/networks/solana/tokens/${encodedMint}/pools`
     case 'holder_concentration':
-      return `${apiBase}/onchain/networks/solana/tokens/${encodedMint}/top_holders?holders=10`
+      return `${apiBase}/onchain/networks/solana/tokens/${encodedMint}/top_holders?holders=40`
     case 'volume_spike':
       return `${apiBase}/onchain/networks/solana/tokens/${encodedMint}/ohlcv/day?aggregate=1&limit=10&currency=usd`
   }
@@ -229,13 +230,33 @@ export async function fetchAggregatedMetricObservations(
   }
 
   const allUnique = Array.from(deduped.values())
-  const bounded = allUnique.slice(0, maxReads)
+  const poolsUrl = (mint: string) => buildMetricEndpoint(apiBase, { mint, metric: 'pool_reserve' })
+  const plannedUrls = new Set<string>()
+  const bounded = allUnique.filter(item => {
+    const urls = [buildMetricEndpoint(apiBase, item), ...(item.metric === 'holder_concentration' ? [poolsUrl(item.mint)] : [])]
+    if (plannedUrls.size + urls.filter(url => !plannedUrls.has(url)).length > maxReads) return false
+    urls.forEach(url => plannedUrls.add(url))
+    return true
+  })
   const truncatedByBudget = allUnique.length > bounded.length
   const observations: Record<string, NonPriceMetricObservation> = {}
   let errors = 0
   let readsUsed = 0
   let truncatedByTime = false
   let cursor = 0
+  const reads = new Map<string, Promise<unknown>>()
+  function fetchJson(url: string): Promise<unknown> {
+    const pending = reads.get(url)
+    if (pending) return pending
+    readsUsed += 1
+    const read = (async () => {
+      const res = await fetchImpl(url, { method: 'GET', headers, redirect: 'manual', signal: AbortSignal.timeout(COINGECKO_TIMEOUT_MS) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return readBoundedJson(res)
+    })()
+    reads.set(url, read)
+    return read
+  }
 
   async function worker(): Promise<void> {
     while (cursor < bounded.length) {
@@ -248,30 +269,18 @@ export async function fetchAggregatedMetricObservations(
       if (!item) return
       const cacheKey = buildMintMetricCacheKey(item.mint, item.metric)
       const url = buildMetricEndpoint(apiBase, item)
-      readsUsed += 1
       try {
-        const res = await fetchImpl(url, {
-          method: 'GET',
-          headers,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(COINGECKO_TIMEOUT_MS),
-        })
-        if (!res.ok) {
-          errors += 1
-          observations[cacheKey] = {
-            status: 'error',
-            error: `CoinGecko ${item.metric} returned HTTP ${res.status}.`,
-          }
-          continue
-        }
-        const json = await readBoundedJson(res)
         let parsed: NonPriceMetricObservation
         if (item.metric === 'pool_reserve') {
-          parsed = parsePoolsMetricSnapshot(json)
+          parsed = parsePoolsMetricSnapshot(await fetchJson(url))
         } else if (item.metric === 'holder_concentration') {
-          parsed = parseHoldersMetricSnapshot(json)
+          const [holders, pools] = await Promise.all([fetchJson(url), fetchJson(poolsUrl(item.mint))])
+          const filtered = filterHolderConcentration(holders, getHolderPoolAddresses(pools))
+          parsed = filtered.coverage === 'unavailable'
+            ? { status: 'empty', updatedAt: filtered.updatedAt }
+            : { status: 'ok', metricVersion: filtered.metric, count: filtered.eligibleCount, top10SharePct: filtered.filteredTop10Pct, updatedAt: filtered.updatedAt }
         } else {
-          parsed = parseDailyOhlcvMetricSnapshot(json)
+          parsed = parseDailyOhlcvMetricSnapshot(await fetchJson(url))
         }
         if (parsed.status === 'error') {
           errors += 1

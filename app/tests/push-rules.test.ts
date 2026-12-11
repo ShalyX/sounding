@@ -388,6 +388,25 @@ describe('Non-price watch rules validation, parsing, evaluation, and bounded cro
     expect(postSyncDrop.after?.value).toBe(35_000)
   })
 
+  it('silently rebaselines a legacy holder rule before evaluating filtered crossings', () => {
+    const validated = validateWatchRules([{ metric: 'holder_concentration', mint: ACT_MINT, symbol: 'ACT', name: 'Act I', direction: 'above', thresholdPct: 60,
+      baseline: { top10SharePct: 54, observedAt: '2026-12-09T10:00:00Z', upstreamUpdatedAt: '2026-12-09T09:55:00Z' } }])
+    if (!validated.ok) throw new Error('Invalid test rule')
+    const rule = syncWatchRules([], validated.rules)[0]!
+    const poll = (current: typeof rule, top10SharePct: number, minute: string, count = 10) => evaluateNonPriceWatchRule(current,
+      { status: 'ok', metricVersion: 'non_pool_top10_v1', count, top10SharePct, updatedAt: `2026-12-09T10:${minute}:00Z` }, `2026-12-09T10:${minute}:01Z`)
+    const partial = poll(rule, 63, '04', 7)
+    expect(partial.nextRule).not.toHaveProperty('filteredBaseline')
+    const migration = poll(rule, 63, '05')
+    expect(migration.shouldNotify).toBe(false)
+    expect(migration.nextRule).toMatchObject({ filteredBaseline: { top10SharePct: 63 }, baselineHistory: { note: 'Rebaselined to non-pool top-10 metric' } })
+    const resynced = syncWatchRules([migration.nextRule], validated.rules)[0]!
+    expect(resynced).toHaveProperty('filteredBaseline')
+    expect(poll(resynced, 64, '06').shouldNotify).toBe(false)
+    const reset = poll(resynced, 55, '07')
+    expect(poll(reset.nextRule, 64, '08').shouldNotify).toBe(true)
+  })
+
   it('evaluates holder_concentration crossing with stale/repeat dedupe and re-arming', () => {
     const validated = validateWatchRules([
       {
@@ -741,7 +760,9 @@ describe('Non-price watch rules validation, parsing, evaluation, and bounded cro
                   last_updated_at: '2026-12-09T11:57:00.000Z',
                   holders: [
                     { rank: 1, address: HOLDER_1, percentage: '40' },
-                    { rank: 2, address: HOLDER_2, percentage: '25' },
+                    { rank: 2, address: POOL_A, percentage: '25' },
+                    { rank: 3, address: HOLDER_2, percentage: '17' },
+                    ...Array.from({ length: 8 }, (_, i) => ({ rank: i + 4, address: 'A'.repeat(31) + 'BCDEFGHJ'[i], percentage: '1' })),
                   ],
                 },
               },
@@ -799,25 +820,25 @@ describe('Non-price watch rules validation, parsing, evaluation, and bounded cro
     expect(cronRes.status).toBe(200)
     const cronReport = (await cronRes.json()) as { notificationsSent: number; rulesEvaluated: number }
     expect(cronReport.rulesEvaluated).toBe(5)
-    expect(cronReport.notificationsSent).toBe(4) // 1 legacy KLED price + 3 ACT non-price (POOL_B stayed quiet)
+    expect(cronReport.notificationsSent).toBe(3) // First filtered holder poll migrates silently.
 
     // Aggregated by mint+metric: POOL_A + POOL_B shared ONE /pools call; KLED did not trigger pools/holders/ohlcv
     expect(cgUrls).toHaveLength(4)
+    expect(cgUrls.filter((u) => u.includes('/top_holders?holders=40'))).toHaveLength(1)
     expect(cgUrls.filter((u) => u.includes(`/tokens/${ACT_MINT}/pools`))).toHaveLength(1)
     expect(cgUrls.filter((u) => u.includes(`/tokens/${KLED_MINT}/`))).toHaveLength(0)
 
     const metricsSent = decryptedPayloads.map((p) => p.body.metric)
-    expect(metricsSent).toEqual(['price_pct', 'pool_reserve', 'holder_concentration', 'volume_spike'])
+    expect(metricsSent).toEqual(['price_pct', 'pool_reserve', 'volume_spike'])
 
     const poolMsg = decryptedPayloads.find((p) => p.body.metric === 'pool_reserve')!.body
     expect(poolMsg.before).toMatchObject({ value: 100_000, unit: 'usd' })
     expect(poolMsg.after).toMatchObject({ value: 70_000, unit: 'usd' })
     expect(poolMsg.time).toBe('2026-12-09T11:59:00.000Z')
 
-    const holderMsg = decryptedPayloads.find((p) => p.body.metric === 'holder_concentration')!.body
-    expect(holderMsg.before).toMatchObject({ value: 50, unit: 'pct' })
-    expect(holderMsg.after).toMatchObject({ value: 65, unit: 'pct' })
-    expect(holderMsg.time).toBe('2026-12-09T11:57:00.000Z')
+    const stored = await Promise.all((await store.listSubscriptionIds(10)).map(id => store.getSubscription(id)))
+    const holderRule = stored.flatMap(record => record?.rules ?? []).find(rule => rule.metric === 'holder_concentration')
+    expect(holderRule).toMatchObject({ filteredBaseline: { top10SharePct: 65 }, baselineHistory: { note: 'Rebaselined to non-pool top-10 metric' } })
 
     const volMsg = decryptedPayloads.find((p) => p.body.metric === 'volume_spike')!.body
     expect(volMsg.before).toMatchObject({ value: 1000, unit: 'usd' })

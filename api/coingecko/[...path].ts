@@ -83,10 +83,10 @@ function resolveAllowedRequest(subpath: string, inputParams: URLSearchParams): A
   if (evidence) {
     const holders = evidence[2] === 'top_holders'
     const params = [...inputParams.entries()]
-    if (params.length && (!holders || params.length !== 1 || params[0]?.[0] !== 'holders' || params[0]?.[1] !== '10')) {
+    if (params.length && (!holders || params.length !== 1 || params[0]?.[0] !== 'holders' || !['10', '40'].includes(params[0]?.[1] ?? ''))) {
       return { ok: false, status: 400, error: 'Only the first page and ten holders are supported.', code: 'invalid_query' }
     }
-    return { ok: true, upstreamPath: subpath, searchParams: new URLSearchParams(holders ? { holders: '10' } : {}) }
+    return { ok: true, upstreamPath: subpath, searchParams: new URLSearchParams(holders ? { holders: '40' } : {}) }
   }
 
   const tokenInfo = /^onchain\/networks\/solana\/tokens\/([^/]+)\/info$/.exec(subpath)
