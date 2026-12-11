@@ -10,14 +10,14 @@ Built by Caraxes Labs during Long Tail’s December 2026 build window. Sounding 
 
 1. Open **Watchboard** and add a Solana mainnet mint or **Load sample watches**. No wallet needed.
 2. Select **KLED → Read the sounding**. Compare its price history, reserves, top holders, and token checks. In **Trade review**, get a sell quote for `1000` KLED. On an eligible quote, **Check & open Jupiter** refreshes it before offering the pair link.
-3. Try `1000` **ACT** for the refusal case. In production QA, ACT exceeded Sounding’s top-10 account concentration ceiling and no Jupiter link appeared. Quotes and verdicts use live data and can change.
+3. Open [UP’s Sounding ticket](https://sounding-chi.vercel.app/#/watch/7Zhxshgt7Ft6pHFYMrHE1epWdWre7sJ1Af1GhEUnitas/ticket) for the refusal example. In the final production check, reported reserves were below Sounding’s minimum, so quote entry was locked and no Jupiter handoff appeared. Quotes and verdicts use live data and can change.
 4. In **Watch settings**, set a price threshold, track an exact pool’s reserve change, watch for a top-10 concentration crossing, or compare the latest completed UTC day’s volume with the prior seven completed days. Enable browser push from the header bell.
 
-| Watchboard | Trade review | Alert settings |
-| --- | --- | --- |
-| ![Production Watchboard and price change](docs/screenshots/watchboard.png) | ![KLED sell review with a fresh Jupiter handoff](docs/screenshots/decision-kled.png) | ![Production Watch settings with price and non-price rules](docs/screenshots/alert-settings.png) |
+| Watchboard | Trade review | Refusal | Alert settings |
+| --- | --- | --- | --- |
+| ![Production Watchboard and price change](docs/screenshots/watchboard.png) | ![KLED sell review with a fresh Jupiter handoff](docs/screenshots/decision-kled.png) | ![UP’s refusal with the reason shown](docs/screenshots/decision-up.png) | ![Watch settings with a dated price baseline](docs/screenshots/alert-settings.png) |
 
-**Push verification:** A [manually triggered production check](https://github.com/ShalyX/sounding/actions/runs/48407987814) delivered a pool-reserve, holder-concentration, and volume alert to Chrome with the app tab closed. Rechecking sent no duplicates. Upstash QStash now calls the production checker every five minutes: consecutive automatic requests returned HTTP 200 at 02:35 and 02:40 UTC on Dec 11. GitHub Actions remains available for manual checks.
+**Push verification:** Upstash QStash checks production every five minutes. An automatic 03:25 UTC run on Dec 11 delivered a controlled FARTCOIN alert to Windows with all Sounding tabs closed; the 03:30 run produced no duplicate. The alert included the observed move, latest price, and dated baseline. GitHub Actions remains available for manual checks.
 
 ## Run locally
 
