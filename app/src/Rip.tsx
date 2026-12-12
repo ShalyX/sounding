@@ -23,7 +23,7 @@ export function Rip() {
     const previous = previousView.current
     previousView.current = route.view
     if (previous === route.view) return
-    if (route.view === 'watchboard') watchboardHeading.current?.focus()
+    if (route.view === 'watchboard' && !document.getElementById('selected-reading-title')) watchboardHeading.current?.focus()
     else if (route.view === 'landing' && previous) landingHeading.current?.focus()
   }, [route.view])
 
@@ -66,7 +66,9 @@ export function Rip() {
     <a className="ow-skip" href={route.view === 'landing' ? '#overview-content' : route.view === 'ticket' ? '#shared-ticket-heading' : '#watchboard-title'} onClick={e => {
       e.preventDefault()
       const target = route.view === 'landing' ? landingHeading.current : watchboardHeading.current
-      if (target?.getClientRects().length) target.focus()
+      const detail = route.view === 'watchboard' && window.matchMedia('(max-width:730px)').matches && document.querySelector<HTMLElement>('#selected-reading-title, #ow-evidence-heading')
+      if (detail) detail.focus()
+      else if (target?.getClientRects().length) target.focus()
       else document.querySelector<HTMLElement>(route.view === 'ticket' ? '#shared-ticket-heading' : '#selected-reading-title, #ow-evidence-heading')?.focus()
     }}>Skip to content</a>
     <header className="top">
@@ -98,6 +100,7 @@ export function Rip() {
       <OpenWatchLanding headingRef={landingHeading} goToWatchboard={activateWatchboard} />
     </main>
     <div className="wb-wrap" hidden={route.view !== 'watchboard'}>
+      {route.view === 'watchboard' && route.invalidTicket && <p className="ow-error" role="alert">This ticket link is invalid. Ask for a new link or add the token by mint address.</p>}
       <Watchboard
         active={route.view === 'watchboard'}
         selectedMintFromHash={route.view === 'watchboard' ? route.selectedMint : null}

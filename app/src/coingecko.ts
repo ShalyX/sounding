@@ -182,7 +182,7 @@ export function createCoingeckoClient(options: CoingeckoClientOptions = {}) {
       throw new CoingeckoProxyError({
         kind: 'proxy_unreachable',
         endpoint: url,
-        userMessage: 'Not available — Coingecko proxy is unreachable. Start the proxy to load live mainnet data.',
+        userMessage: 'CoinGecko data is not available right now. Try again shortly.',
         cause: error,
       })
     } finally {

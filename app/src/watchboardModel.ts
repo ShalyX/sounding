@@ -2,7 +2,7 @@ import type { CoingeckoDataSource, ResolvedSolanaMint, SolanaTokenPriceQuote } f
 
 export type AppRoute =
   | { view: 'landing'; selectedMint: null }
-  | { view: 'watchboard'; selectedMint: string | null }
+  | { view: 'watchboard'; selectedMint: string | null; invalidTicket?: true }
   | { view: 'ticket'; selectedMint: string }
 
 export type WatchEntryStatus = 'loading' | 'quiet' | 'moved' | 'stale' | 'unavailable'
@@ -78,21 +78,25 @@ export const SAMPLE_PRESETS: readonly SamplePreset[] = [
   },
 ]
 
+function decodeMint(value: string) {
+  try { return decodeURIComponent(value).trim() } catch { return '' }
+}
+
 export function parseRoute(hash: string): AppRoute {
   const raw = hash.trim()
   const ticket = /^#\/watch\/([^/]+)\/ticket$/.exec(raw)
   if (ticket) return isValidSolanaMint(ticket[1])
     ? { view: 'ticket', selectedMint: ticket[1] }
-    : { view: 'watchboard', selectedMint: null }
+    : { view: 'watchboard', selectedMint: null, invalidTicket: true }
   if (raw === '#/watch' || raw === '#watch') {
     return { view: 'watchboard', selectedMint: null }
   }
   if (raw.startsWith('#/watch/')) {
-    const mint = decodeURIComponent(raw.slice('#/watch/'.length)).trim()
+    const mint = decodeMint(raw.slice('#/watch/'.length))
     return { view: 'watchboard', selectedMint: mint || null }
   }
   if (raw.startsWith('#watch/')) {
-    const mint = decodeURIComponent(raw.slice('#watch/'.length)).trim()
+    const mint = decodeMint(raw.slice('#watch/'.length))
     return { view: 'watchboard', selectedMint: mint || null }
   }
   return { view: 'landing', selectedMint: null }

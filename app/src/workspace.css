@@ -6,3 +6,16 @@ body:has(.wb-wrap:not([hidden]) .ow-work),body:has(main:not([hidden]) .ow){backg
 .ow-baseline time { white-space: nowrap; }
 .ow-settings > .ow-watch-actions { flex-wrap: nowrap; align-items: baseline; gap: 14px; }
 .ow-watch-actions > button { white-space: nowrap; }
+@media (max-width:730px) {
+  .ow-work:not([data-stage=list]) .ow-work-head { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .ow-work:not([data-stage=list]) .ow-work-actions { display:none; }
+}
+@media (max-width:420px) {
+  .shell:has(.ow) .top { display:grid; grid-template-columns:1fr auto; gap:8px; padding-block:12px; }
+  .shell:has(.ow) .top-right { display:contents; }
+  .shell:has(.ow) .top-nav { grid-column:1/-1; grid-row:2; }
+  .shell:has(.ow) .nav-link { flex:1; justify-content:center; }
+  #ow-notification-slot { grid-column:2; grid-row:1; }
+  .ow-work-actions { display:grid; grid-template-columns:1fr 1fr; width:100%; gap:8px; }
+  .ow-work .ow-work-actions button { padding-inline:4px; font-size:.875rem; justify-content:center; }
+}

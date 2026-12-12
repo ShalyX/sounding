@@ -246,13 +246,8 @@ export function Watchboard({
   }
 
   function handleRemoveMint(mint: string) {
-    setWatches((prev) => {
-      const remaining = prev.filter((w) => w.mint !== mint)
-      if (selectedMintFromHash === mint) {
-        onSelectMintHash(remaining[0]?.mint ?? null)
-      }
-      return remaining
-    })
+    if (selectedMintFromHash === mint) onSelectMintHash(null)
+    setWatches(prev => prev.filter(w => w.mint !== mint))
     setNonPriceRules((prev) => removeNonPriceRulesForMint(prev, mint))
   }
 

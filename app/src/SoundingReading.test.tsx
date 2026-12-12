@@ -158,6 +158,23 @@ function makeQuote(overrides: Partial<JupiterSellQuoteSuccess> = {}): JupiterSel
 }
 
 describe('SoundingReading and SoundingDecisionView', () => {
+  it('withholds the verdict when no screening evidence is usable', () => {
+    const evidence = makeEvidence()
+    for (const leg of Object.values(evidence.legs)) Object.assign(leg, { status: 'unavailable', data: null, error: 'Offline' })
+    const html = renderToStaticMarkup(<SoundingDecisionView
+      mint={ACT_MINT} symbol="ACT" evidence={evidence} loading={false} retryingLegs={{}}
+      amountInput="" inputError={null} quote={null} quoteMatchesInput={false} quoteLoading={false}
+      quoteError={null} rateLimitMessage={null} decision={null}
+      recheckState={{ status: 'idle', message: null, externalUrl: null }}
+      onAmountChange={() => {}} onFetchQuote={() => {}} onRetryLeg={() => {}}
+      onRefreshAll={() => {}} onCheckAndOpen={() => {}} onResetRecheck={() => {}}
+    />)
+    expect(html).toContain('Token evidence unavailable')
+    expect(html).not.toContain('sr-verdict-badge')
+    expect(html).not.toContain('quote is verified')
+    expect(html).not.toContain('Get exit quote')
+  })
+
   it.each([false, true])('separates token screening from an unrequested quote (flagged=%s)', (flagged) => {
     const evidence = makeEvidence()
     evidence.legs.tokenInfo.data!.isHoneypot = flagged
@@ -169,13 +186,16 @@ describe('SoundingReading and SoundingDecisionView', () => {
       onAmountChange={() => {}} onFetchQuote={() => {}} onRetryLeg={() => {}}
       onRefreshAll={() => {}} onCheckAndOpen={() => {}} onResetRecheck={() => {}}
     />)
+    expect(html).toContain('Buying')
+    expect(html).toContain('Selling')
     expect(html).toContain('Token Sounding')
     expect(html).toMatch(flagged ? /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Refuse.*?Honeypot flagged/ : /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Thin/)
     expect(html).toContain(flagged ? 'Refuse' : 'Thin')
-    expect(html).toContain(flagged ? 'Jupiter handoff blocked' : 'Not quoted')
+    if (flagged) expect(html).toContain('Jupiter handoff blocked')
+    expect(html).not.toContain('aria-pressed="true"')
     expect(html).not.toContain('No Jupiter sell quote was provided')
     expect(html).not.toContain('positive SPL integer')
-    expect(/<input[^>]*disabled/.test(html)).toBe(flagged)
+    expect(html).not.toContain('Sell amount')
   })
 
   it('renders the renamed Sounding decision toggle button without debug jargon', () => {

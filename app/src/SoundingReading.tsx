@@ -25,6 +25,7 @@ import {
   type SoundingDecisionResult,
 } from './soundingDecision'
 import { formatDataSourceLabel } from './watchboardModel'
+import { BuyCheck } from './BuyCheck'
 import './sounding-reading.css'
 
 const usdWhole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
@@ -33,6 +34,11 @@ const utcClock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-
 const utcDay = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
 const evidenceReader = createDecisionEvidenceReader()
+
+function hasScreeningData({ legs }: DecisionEvidence) {
+  // Empty pools are a confirmed absence, unlike an unreachable data source.
+  return legs.pools.status === 'empty' || [legs.pools, legs.tokenInfo, legs.topHolders].some(leg => leg.status === 'ready')
+}
 
 export type RecheckStatus = 'idle' | 'checking' | 'requires_re_review' | 'blocked' | 'proceed'
 
@@ -194,6 +200,7 @@ export function SoundingDecisionView({
   onCheckAndOpen,
   onResetRecheck,
 }: SoundingDecisionViewProps) {
+  const [buying, setBuying] = useState<boolean | null>(quote ? false : null)
   const amountInputId = useId()
   const displaySymbol = evidence?.identity.symbol ?? symbol
   const displayName = evidence?.identity.name ?? null
@@ -219,7 +226,7 @@ export function SoundingDecisionView({
   }
   const tokenInfoLeg = evidence?.legs.tokenInfo
 
-  const tokenDecision = evidence && !loading
+  const tokenDecision = evidence && !loading && hasScreeningData(evidence)
     ? evaluateSoundingDecision({ evidence, stage: 'token', quote: null })
     : null
   const tokenRefused = tokenDecision?.verdict === 'refuse'
@@ -245,10 +252,11 @@ export function SoundingDecisionView({
     ['transfer_fee_or_hook_unknown', 'Token extensions unknown'],
     ['pool_age_unknown', 'Pool age unavailable'],
   ]
+  const cautions = tokenDecision?.reasons.filter(reason => reason.severity === 'caution') ?? []
   const verdictReasons = tokenDecision?.reasons.filter(reason => reason.severity === (tokenRefused ? 'refuse' : 'caution')) ?? []
   const stampReason = reasonSummary.find(([code]) => verdictReasons.some(reason => reason.code === code))?.[1]
     ?? verdictReasons[0]?.message ?? 'No token policy warnings'
-  const quoteLocked = !tokenDecision || tokenRefused
+  const quoteLocked = !tokenDecision || tokenRefused || decimals === null || Object.values(retryingLegs).some(Boolean)
   const hasQuote = !quoteLocked && Boolean(quote && quoteMatchesInput)
   const quoteEvaluated = !quoteLocked && Boolean(hasQuote || quoteError || decision?.executionReasons.some((r) => r.code === 'quote_no_route'))
   const isRefused = quoteEvaluated && Boolean(quoteError || (decision && !decision.handoff.authorized))
@@ -283,8 +291,8 @@ export function SoundingDecisionView({
       <div className="sr-head-row">
         <div>
           <p className="kicker">{displaySymbol} · Solana</p>
-          <h3 id={`${id}-heading`} tabIndex={-1} ref={headingRef}>
-            {displayName ? `${displaySymbol} — ${displayName}` : `${displaySymbol} sounding`}
+          <h3 aria-level={id === 'shared-ticket' ? 1 : 2} id={`${id}-heading`} tabIndex={-1} ref={headingRef}>
+            {displayName ? `${displaySymbol} — ${displayName}` : displaySymbol === 'Token' ? 'Solana token' : `${displaySymbol} sounding`}
           </h3>
           <p className="sr-verdict-stamp" role="status">
             {tokenDecision ? <>
@@ -305,7 +313,7 @@ export function SoundingDecisionView({
               <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4" />
             </svg>
           </button>
-          <button type="button" className="ow-secondary" onClick={onRefreshAll} disabled={loading}>
+          <button type="button" className="ow-secondary" onClick={onRefreshAll} disabled={loading || Object.values(retryingLegs).some(Boolean)}>
             {loading ? 'Refreshing…' : 'Refresh evidence'}
           </button>
           <span className="sr-share-feedback" role="status">{shareStatus?.kind === 'copied' ? 'Link copied' : shareStatus?.kind === 'failed' ? 'Copy the link below' : ''}</span>
@@ -315,7 +323,7 @@ export function SoundingDecisionView({
 
       <section className="sr-section sr-history" aria-labelledby={`${id}-history`} aria-busy={Boolean(loading || retryingLegs.ohlcv7d)}>
         <div className="sr-section-head">
-          <h4 id={`${id}-history`}>{partialHistory ? `${historyDays}d available price history` : historyDays >= 7 ? 'Seven-day price history' : 'Price history'}</h4>
+          <h4 aria-level={id === 'shared-ticket' ? 2 : 3} id={`${id}-history`}>{partialHistory ? `${historyDays}d available price history` : historyDays >= 7 ? 'Seven-day price history' : 'Price history'}</h4>
           {ohlcvLeg?.status === 'ready' && ohlcvLeg.data.periodStartIso && ohlcvLeg.data.periodEndIso && (
             <span className="sr-submeta">
               {utcDay.format(Date.parse(ohlcvLeg.data.periodStartIso))} – {utcDay.format(Date.parse(ohlcvLeg.data.periodEndIso))}
@@ -368,7 +376,7 @@ export function SoundingDecisionView({
       </section>
 
       <section className="sr-section sr-depth-compare" aria-labelledby={`${id}-compare`} aria-busy={Boolean(loading || retryingLegs.market || retryingLegs.pools)}>
-        <h4 id={`${id}-compare`}>Valuation vs. reported pool reserves</h4>
+        <h4 aria-level={id === 'shared-ticket' ? 2 : 3} id={`${id}-compare`}>Valuation vs. reported pool reserves</h4>
         <div className="sr-compare-grid">
           <div className="sr-compare-card">
             <span className="sr-label">Market cap</span>
@@ -414,7 +422,7 @@ export function SoundingDecisionView({
 
       <div className="sr-evidence">
         <section className="sr-leg" aria-busy={Boolean(loading || retryingLegs.pools)}>
-          <h4>Pools</h4>
+          <h4 aria-level={id === 'shared-ticket' ? 2 : 3}>Pools</h4>
           {(loading && !evidence) || retryingLegs.pools ? (
             <LegSkeleton label="pools" />
           ) : !poolsLeg ? null : poolsLeg.status === 'ready' && poolsLeg.data.length > 0 ? (
@@ -461,7 +469,7 @@ export function SoundingDecisionView({
         </section>
 
         <section className="sr-leg" aria-busy={Boolean(loading || retryingLegs.topHolders)}>
-          <h4>Top 10 non-pool accounts</h4>
+          <h4 aria-level={id === 'shared-ticket' ? 2 : 3}>Top 10 non-pool accounts</h4>
           {(loading && !evidence) || retryingLegs.topHolders ? (
             <LegSkeleton label="holders" />
           ) : !holdersLeg ? null : holdersLeg.status === 'ready' && holdersLeg.data.rankedPayload !== undefined && !holdersLeg.data.filtered ? (
@@ -498,7 +506,7 @@ export function SoundingDecisionView({
       </div>
 
       <section className="sr-section sr-checks" aria-labelledby={`${id}-checks`} aria-busy={Boolean(loading || retryingLegs.tokenInfo)}>
-        <h4 id={`${id}-checks`}>Token checks</h4>
+        <h4 aria-level={id === 'shared-ticket' ? 2 : 3} id={`${id}-checks`}>Token checks</h4>
         {(loading && !evidence) || retryingLegs.tokenInfo ? (
           <LegSkeleton label="token checks" />
         ) : !tokenInfoLeg ? null : tokenInfoLeg.status !== 'ready' && tokenInfoLeg.status !== 'empty' ? (
@@ -546,23 +554,38 @@ export function SoundingDecisionView({
       </section>
 
       <section className="sr-section" aria-labelledby={`${id}-token-sounding`}>
-        <h4 id={`${id}-token-sounding`}>Token Sounding</h4>
+        <h4 aria-level={id === 'shared-ticket' ? 2 : 3} id={`${id}-token-sounding`}>Token Sounding</h4>
         {!tokenDecision ? <p role="status">{loading ? 'Checking token evidence…' : 'Token evidence unavailable. Refresh evidence to retry.'}</p> : (
           <div className="sr-decision-band" data-verdict={tokenDecision.verdict}>
             <div className="sr-verdict-row">
               {(tokenRefused || !tokenDecision.reasons.length) && <p className="sr-verdict-summary">{tokenRefused ? 'Jupiter handoff blocked by token checks' : 'No token policy warnings detected.'}</p>}
             </div>
-            {tokenDecision.reasons.length > 0 && <ul className="sr-reasons">
-              {tokenDecision.reasons.map((reason) => <li key={reason.code} data-severity={reason.severity}>
-                <strong>{reason.severity === 'refuse' ? 'Blocked:' : 'Caution:'}</strong> {reason.message}
-              </li>)}
+            {tokenRefused && <ul className="sr-reasons">
+              {verdictReasons.map(reason => <li key={reason.code} data-severity="refuse">{reason.message}</li>)}
             </ul>}
+            {cautions.length > 0 && <details className="sr-cautions">
+              <summary>{cautions.length === 1 ? '1 caution' : `${cautions.length} cautions`}</summary>
+              <ul className="sr-reasons">{cautions.map(reason => <li key={reason.code} data-severity="caution">{reason.message}</li>)}</ul>
+            </details>}
           </div>
         )}
       </section>
 
       <section className="sr-section sr-trade-review" aria-labelledby={`${id}-trade-review`}>
-        <h4 id={`${id}-trade-review`}>Trade review (sell to USDC)</h4>
+        <div className="sr-intent">
+          <h4 aria-level={id === 'shared-ticket' ? 2 : 3} id={`${id}-trade-review`}>What are you considering?</h4>
+          <div role="group" aria-label="Trade direction">
+            {[true, false].map(buy => <button type="button" key={String(buy)} aria-pressed={buying === buy}
+              disabled={quoteLocked}
+              onClick={() => {
+                if (buy !== buying) { onAmountChange(''); setBuying(buy) }
+              }}>{buy ? 'Buying' : 'Selling'}</button>)}
+          </div>
+        </div>
+        {buying === null ? null : buying ? quoteLocked || loading || decimals === null || mint === CANONICAL_SOLANA_USDC_MINT
+          ? <p className="sr-status-note" role="status">{tokenRefused ? 'Entry check blocked by the token verdict.' : 'A token reading and token decimals are required for this pair.'}</p>
+          : <BuyCheck key={`${mint}:${decimals}`} mint={mint} symbol={displaySymbol} decimals={decimals} />
+        : <>
         {!quoteLocked && !quoteEvaluated && !quoteLoading && <p className="sr-status-note" role="status">Not quoted</p>}
         <form
           className="sr-quote-form"
@@ -717,9 +740,10 @@ export function SoundingDecisionView({
           </div>
         )}
 
-        <p className="sr-advisory">
+        </>}
+        {buying === false && <p className="sr-advisory">
           Sounding is a decision aid computed from public data; a clean reading is not a guarantee. Sounding never accesses keys or moves funds, and the Jupiter link opens the token pair only without locking sell size or execution price.
-        </p>
+        </p>}
       </section>
 
       {evidence && (
@@ -787,6 +811,7 @@ export function EvidenceBody({
 
   useLayoutEffect(() => {
     heading.current?.focus()
+    return () => quoteAbortRef.current?.abort()
   }, [])
 
   const loadAll = useCallback((signal?: AbortSignal) => {
@@ -844,7 +869,7 @@ export function EvidenceBody({
         }
       : null
 
-  const tokenDecision = evidence && !loading
+  const tokenDecision = evidence && !loading && hasScreeningData(evidence)
     ? evaluateSoundingDecision({ evidence, stage: 'token', quote: null })
     : null
   const decision = evidence && tokenDecision && tokenDecision.verdict !== 'refuse' && policyQuote
@@ -856,12 +881,20 @@ export function EvidenceBody({
       })
     : null
 
-  function handleAmountChange(nextValue: string) {
-    setAmountInput(nextValue)
+  function cancelReview() {
+    quoteAbortRef.current?.abort()
+    quoteAbortRef.current = null
+    setQuoteLoading(false)
+    setQuote(null)
     setNoRouteAtomic(null)
     setQuoteError(null)
     setRateLimitMessage(null)
     setRecheckState({ status: 'idle', message: null, externalUrl: null })
+  }
+
+  function handleAmountChange(nextValue: string) {
+    cancelReview()
+    setAmountInput(nextValue)
     if (!nextValue.trim()) {
       setInputError(null)
       return
@@ -895,7 +928,7 @@ export function EvidenceBody({
         amountAtomic: check.atomic,
         signal: controller.signal,
       })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || quoteAbortRef.current !== controller) return
       setNowTick(Date.now())
       if (res.kind === 'quoted') {
         setQuote(res.quote)
@@ -910,7 +943,7 @@ export function EvidenceBody({
         setQuoteError(res.message)
       }
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setQuoteError('Could not retrieve Jupiter sell quote.')
     } finally {
       if (!controller.signal.aborted) setQuoteLoading(false)
@@ -918,6 +951,7 @@ export function EvidenceBody({
   }
 
   async function handleRetryLeg(leg: DecisionLegKey) {
+    cancelReview()
     setRetryingLegs((prev) => ({ ...prev, [leg]: true }))
     setRecheckState({ status: 'idle', message: null, externalUrl: null })
     try {
@@ -943,7 +977,7 @@ export function EvidenceBody({
         amountAtomic: quote.requestedAmountAtomic,
         signal: controller.signal,
       })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || quoteAbortRef.current !== controller) return
       const now = new Date()
       setNowTick(now.getTime())
 
@@ -986,7 +1020,7 @@ export function EvidenceBody({
       setRecheckState({ status: 'idle', message: null, externalUrl: null })
       window.open(cmp.externalUrl, '_blank', 'noopener,noreferrer')
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setRecheckState({
         status: 'blocked',
         message: 'Quote recheck failed before handoff; try again.',
@@ -1018,6 +1052,7 @@ export function EvidenceBody({
       onFetchQuote={() => void handleFetchQuote()}
       onRetryLeg={(leg) => void handleRetryLeg(leg)}
       onRefreshAll={() => {
+        cancelReview()
         setLoading(true)
         setRecheckState({ status: 'idle', message: null, externalUrl: null })
         void loadAll()

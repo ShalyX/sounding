@@ -21,7 +21,8 @@ describe('watchboardModel', () => {
     expect(parseRoute('#/')).toEqual({ view: 'landing', selectedMint: null })
     expect(parseRoute('#/watch')).toEqual({ view: 'watchboard', selectedMint: null })
     expect(parseRoute(`#/watch/${ACT_MINT}/ticket`)).toEqual({ view: 'ticket', selectedMint: ACT_MINT })
-    expect(parseRoute('#/watch/not-a-mint/ticket')).toEqual({ view: 'watchboard', selectedMint: null })
+    expect(parseRoute('#/watch/not-a-mint/ticket')).toEqual({ view: 'watchboard', selectedMint: null, invalidTicket: true })
+    expect(parseRoute('#/watch/%')).toEqual({ view: 'watchboard', selectedMint: null })
     expect(parseRoute(`#/watch/${ACT_MINT}`)).toEqual({
       view: 'watchboard',
       selectedMint: ACT_MINT,

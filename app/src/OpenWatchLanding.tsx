@@ -53,7 +53,7 @@ export function OpenWatchLanding({ headingRef, goToWatchboard }: { headingRef: R
   const action = (label: string) => <a className="ow-cta" href="#/watch" onClick={event => { if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) { event.preventDefault(); goToWatchboard() } }}>{label}<span aria-hidden="true">↗</span></a>
   return <div className="ow" ref={root}>
     <section className="ow-hero">
-      <div><p className="ow-kicker">A watchlist for Solana tokens</p><h1 id="overview-content" tabIndex={-1} ref={headingRef}>See what<br /> moved.</h1><p className="ow-lead">Spot the tokens that crossed your price threshold. Check liquidity and holders before you decide what to do.</p>{action('Open Watchboard')}</div>
+      <div><p className="ow-kicker">A watchlist for Solana tokens</p><h1 id="overview-content" tabIndex={-1} ref={headingRef}>See what<br /> moved.</h1><p className="ow-lead">Get alerted when a token moves. Check liquidity, holders and what you could get back before you buy or sell.</p>{action('Open Watchboard')}</div>
       <WatchExample />
     </section>
     <section className="ow-how" aria-labelledby="ow-how-title"><div><p className="ow-kicker">How it works</p><h2 id="ow-how-title">A price move is just the start.</h2></div><ol>

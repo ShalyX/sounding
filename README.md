@@ -1,6 +1,6 @@
 # Sounding
 
-**See what moved. Check what you could actually get.** Sounding is a personal watchlist for Solana tokens. Set the changes you care about, then compare the move with pool reserves, holder concentration, and a sell quote at your size. If the quote or evidence fails Sounding’s rules, it explains why and does not offer a Jupiter handoff.
+**See what moved. Check both sides of a trade.** Sounding watches Solana tokens and alerts you when they move. Review pool reserves and holder concentration, then check how much USDC you might get back before buying or quote an exit for tokens you already hold.
 
 [Open Sounding](https://sounding-chi.vercel.app/) · [CoinGecko × Superteam Long Tail — Consumer Apps](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data)
 
@@ -9,7 +9,7 @@ Built by Caraxes Labs during Long Tail’s December 2026 build window. Sounding 
 ## Try it
 
 1. Open **Watchboard** and add a Solana mainnet mint or **Load sample watches**. No wallet needed.
-2. Select **KLED → Read the sounding**. Compare its price history, reserves, top holders, and token checks. In **Trade review**, get a sell quote for `1000` KLED. On an eligible quote, **Check & open Jupiter** refreshes it before offering the pair link.
+2. Select **KLED → Read the sounding**. Compare its price history, reserves, top holders, and token checks. Select **Buying**, enter `100` USDC and choose **Check entry & exit**. Switch to **Selling** to quote `1000` KLED. On an eligible quote, **Check & open Jupiter** refreshes it before offering the pair link.
 3. Open [UP’s Sounding ticket](https://sounding-chi.vercel.app/#/watch/7Zhxshgt7Ft6pHFYMrHE1epWdWre7sJ1Af1GhEUnitas/ticket) for the refusal example. In the final production check, reported reserves were below Sounding’s minimum, so quote entry was locked and no Jupiter handoff appeared. Quotes and verdicts use live data and can change.
 4. In **Watch settings**, set a price threshold, track an exact pool’s reserve change, watch for a top-10 concentration crossing, or compare the latest completed UTC day’s volume with the prior seven completed days. Enable browser push from the header bell.
 
@@ -37,6 +37,6 @@ CoinGecko resolves Solana mints and provides USD prices, market cap, onchain pri
 
 ## How Solana is used
 
-Every watch is keyed by a Solana mainnet mint. Pool and holder evidence comes from indexed Solana mainnet data. Jupiter supplies an amount-specific sell-to-USDC quote; a permitted handoff opens the pair only, without binding size, slippage, or execution price. Sounding does not connect a wallet, sign, or move funds. A verdict is not a safety guarantee.
+Every watch is keyed by a Solana mainnet mint. Pool and holder evidence comes from indexed Solana mainnet data. Buying compares two independent Jupiter quotes (USDC → token → USDC), using the exact quoted output for the return leg. This is not a simulation of the first trade’s effect on liquidity. Selling supplies an amount-specific token-to-USDC quote; a permitted handoff opens the pair only, without binding size, slippage, or execution price. Sounding does not connect a wallet, sign, or move funds. A verdict is not a safety guarantee.
 
 Data by CoinGecko API.

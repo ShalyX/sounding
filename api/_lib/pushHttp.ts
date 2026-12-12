@@ -61,7 +61,7 @@ export function resolvePushInfrastructure(options: PushHandlerOptions = {}): {
       vapid: null,
       store: null,
       available: false,
-      reason: 'Background push alerts are not configured on this server (missing VAPID keys and persistent store).',
+      reason: 'Browser alerts are unavailable right now. Your watches are still saved on this device.',
     }
   }
   if (!vapid) {

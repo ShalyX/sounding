@@ -173,7 +173,7 @@ function resolveJupiterApiKey(env: Record<string, string | undefined>): string |
   return raw
 }
 
-const ALLOWED_QUERY_KEYS = new Set(['inputMint', 'amount', 'slippageBps', 'outputMint'])
+const ALLOWED_QUERY_KEYS = new Set(['inputMint', 'amount', 'slippageBps', 'outputMint', 'side'])
 const FORBIDDEN_EXECUTION_KEYS = new Set([
   'taker',
   'receiver',
@@ -299,8 +299,17 @@ export async function handleJupiterRequest(
     }
   }
 
+  const side = url.searchParams.get('side')
+  const buying = side === 'buy'
   const rawOutputMint = url.searchParams.get('outputMint')
-  if (rawOutputMint !== null && rawOutputMint.trim() !== CANONICAL_SOLANA_USDC_MINT) {
+  const outputMint = buying ? rawOutputMint?.trim() ?? '' : CANONICAL_SOLANA_USDC_MINT
+  if ((side !== null && !buying) || (buying && (
+    url.searchParams.get('inputMint') !== CANONICAL_SOLANA_USDC_MINT ||
+    !isValidSolanaMint(outputMint) || outputMint === CANONICAL_SOLANA_USDC_MINT
+  ))) {
+    return jsonResponse(400, { ok: false, status: 'invalid_request', error: 'Expected USDC to a Solana token.' })
+  }
+  if (!buying && rawOutputMint !== null && rawOutputMint.trim() !== CANONICAL_SOLANA_USDC_MINT) {
     return jsonResponse(
       400,
       buildErrorPayload(
@@ -320,7 +329,7 @@ export async function handleJupiterRequest(
       buildErrorPayload('invalid_request', 'invalid_mint', 'Invalid Solana inputMint address.', 'keyless', fetchedAt),
     )
   }
-  if (inputMint === CANONICAL_SOLANA_USDC_MINT) {
+  if (!buying && inputMint === CANONICAL_SOLANA_USDC_MINT) {
     return jsonResponse(
       400,
       buildErrorPayload(
@@ -380,7 +389,7 @@ export async function handleJupiterRequest(
 
   const upstreamUrl = new URL(JUPITER_SWAP_V2_ORDER_URL)
   upstreamUrl.searchParams.set('inputMint', inputMint)
-  upstreamUrl.searchParams.set('outputMint', CANONICAL_SOLANA_USDC_MINT)
+  upstreamUrl.searchParams.set('outputMint', outputMint)
   upstreamUrl.searchParams.set('amount', amount)
   upstreamUrl.searchParams.set('swapMode', 'ExactIn')
   if (slippageBpsParam !== null) {
@@ -535,7 +544,7 @@ export async function handleJupiterRequest(
 
   if (
     parsed.inputMint !== inputMint ||
-    parsed.outputMint !== CANONICAL_SOLANA_USDC_MINT ||
+    parsed.outputMint !== outputMint ||
     parsed.inAmount !== amount
   ) {
     return jsonResponse(
@@ -586,6 +595,14 @@ export async function handleJupiterRequest(
   const priceImpactValue = parseFiniteNumber(parsed.priceImpact)
   const adverseImpactPct =
     priceImpactValue === null ? null : priceImpactValue < 0 ? Math.abs(priceImpactValue) : 0
+
+  if (buying) {
+    return jsonResponse(200, {
+      ok: true, status: 'quoted', inputMint, outputMint, swapMode: 'ExactIn',
+      requestedAmountAtomic: amount, quoteOnly: true, fetchedAt, adverseImpactPct,
+      output: { amountAtomic: outAmount, minimumAmountAtomic: minOutAmount },
+    })
+  }
 
   const successPayload: JupiterSellQuoteSuccess = {
     ok: true,

@@ -567,7 +567,7 @@ export function createDecisionEvidenceReader(options: DecisionEvidenceReaderOpti
           new CoingeckoProxyError({
             kind: 'proxy_unreachable',
             endpoint,
-            userMessage: 'Not available — Coingecko proxy is unreachable.',
+            userMessage: 'Couldn’t reach CoinGecko. Try again shortly.',
             cause: error,
           }),
           endpoint,

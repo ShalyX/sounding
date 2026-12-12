@@ -314,3 +314,14 @@ describe('api/jupiter Swap v2 quote-only upstream integration', () => {
     expect(decision.handoff.quotedMinimumOutputAmountAtomic).toBe('1155330')
   })
 })
+it('quotes a USDC entry only with explicit buy intent', async () => {
+  const fetchImpl = vi.fn(async () => Response.json(makeSampleOrderResponse({
+    inputMint: CANONICAL_SOLANA_USDC_MINT, outputMint: ACT_MINT,
+  })))
+  const res = await handleJupiterRequest(new Request(`https://local/api/jupiter?side=buy&inputMint=${CANONICAL_SOLANA_USDC_MINT}&outputMint=${ACT_MINT}&amount=100000000`), { fetchImpl })
+  expect(res.status).toBe(200)
+  const data = await res.json()
+  expect(data.output).toEqual({ amountAtomic: '1161136', minimumAmountAtomic: '1155330' })
+  expect(data.outputMint).toBe(ACT_MINT)
+  expect(data).not.toHaveProperty('transaction')
+})

@@ -41,6 +41,7 @@ export function WatchboardView(props: WatchboardViewProps) {
   const changeTitle = useRef<HTMLHeadingElement>(null)
   const evidenceButton = useRef<HTMLButtonElement>(null)
   const pendingFocus = useRef<'change' | 'evidence-button' | 'row' | 'add' | null>(null)
+  const priorMint = useRef<string | null>(null)
   const lastMint = useRef<string | null>(null)
   const sorted = [...watches].sort((a,b) => Number(moved(b)) - Number(moved(a)))
   const movement = sorted.filter(moved).length
@@ -54,6 +55,10 @@ export function WatchboardView(props: WatchboardViewProps) {
     if (addOpen) input.current?.focus()
   }, [addOpen])
   useLayoutEffect(() => {
+    const prior = priorMint.current
+    priorMint.current = selected?.mint ?? null
+    if (!pendingFocus.current && selected && prior !== selected.mint) changeTitle.current?.focus()
+    else if (!pendingFocus.current && prior && visibleStage === 'list') rows.current.get(prior)?.focus()
     if (pendingFocus.current === 'change' && selected && lastMint.current === selected.mint) { changeTitle.current?.focus(); pendingFocus.current = null }
     else if (pendingFocus.current === 'evidence-button' && evidenceButton.current) { evidenceButton.current.focus(); pendingFocus.current = null }
     else if (pendingFocus.current === 'row' && visibleStage === 'list') { if (lastMint.current) rows.current.get(lastMint.current)?.focus(); pendingFocus.current = null }

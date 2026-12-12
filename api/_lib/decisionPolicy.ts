@@ -528,7 +528,7 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
     reasons.push({
       code: 'pool_liquidity_unknown',
       severity: 'caution',
-      message: 'Pool reserve depth is unavailable; quote is verified for this exact size only.',
+      message: 'Pool reserve depth is unavailable. A quote cannot establish overall liquidity.',
       action: 'Check live pool reserves before trading larger amounts.',
     })
   } else if (input.liquidity.status === 'empty') {
