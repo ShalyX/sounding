@@ -264,6 +264,8 @@ describe('SoundingReading and SoundingDecisionView', () => {
     expect(html.includes('class="sr-sparkline"')).toBe(count >= 2)
     expect(html.includes('7d change')).toBe(count === 7)
     expect(html).toContain('aria-label="Copy ticket link"')
+    expect(html).toContain('href="https://coingecko.com/en/api"')
+    expect(html).toContain('Data provided by CoinGecko')
     expect(html).toContain('12.5 USDC')
     expect(html).toContain('12.375 USDC')
     expect(html).toContain('1 pool missing reserve')

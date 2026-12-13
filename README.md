@@ -1,23 +1,53 @@
 # Sounding
 
-**See what moved. Check both sides of a trade.** Sounding watches Solana tokens and alerts you when they move. Review pool reserves and holder concentration, then check how much USDC you might get back before buying or quote an exit for tokens you already hold.
+**Get an alert when a Solana token moves. See what changed before you act.**
 
-[Open Sounding](https://sounding-chi.vercel.app/) · [CoinGecko × Superteam Long Tail — Consumer Apps](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data)
+[Open Watchboard](https://sounding-chi.vercel.app/#/watch) · [Check KLED now](https://sounding-chi.vercel.app/#/watch/1zJX5gRnjLgmTpq5sVwkq69mNDQkCemqoasyjaPW6jm/ticket) · [Judge walkthrough](docs/judge-walkthrough.md)
 
-Built by Caraxes Labs during Long Tail’s December 2026 build window. Sounding uses the same Solana/Vite stack as Preflight, but its Watchboard, alerts, market-data proxy, decision flow, and Open Watch interface were built for this entry.
+A token on your watchlist just crossed your price threshold. You’re considering buying 100 USDC worth. If you changed your mind straight away, how much could you get back?
 
-## Try it
+In one live KLED check, Jupiter quoted **8,017.77 KLED for 100 USDC**. Quoting that amount back into USDC returned an estimate of **98.80 USDC**. You can see that difference before connecting a wallet or spending anything.
 
-1. Open **Watchboard** and add a Solana mainnet mint or **Load sample watches**. No wallet needed.
-2. Select **KLED → Read the sounding**. Compare its price history, reserves, top holders, and token checks. Select **Buying**, enter `100` USDC and choose **Check entry & exit**. Switch to **Selling** to quote `1000` KLED. On an eligible quote, **Check & open Jupiter** refreshes it before offering the pair link.
-3. Open [UP’s Sounding ticket](https://sounding-chi.vercel.app/#/watch/7Zhxshgt7Ft6pHFYMrHE1epWdWre7sJ1Af1GhEUnitas/ticket) for the refusal example. In the final production check, reported reserves were below Sounding’s minimum, so quote entry was locked and no Jupiter handoff appeared. Quotes and verdicts use live data and can change.
-4. In **Watch settings**, set a price threshold, track an exact pool’s reserve change, watch for a top-10 concentration crossing, or compare the latest completed UTC day’s volume with the prior seven completed days. Enable browser push from the header bell.
+![Sounding shows a 1.20% round-trip difference on a 100 USDC KLED quote](docs/screenshots/kled-buy.png)
 
-| Watchboard | Trade review | Refusal | Alert settings |
-| --- | --- | --- | --- |
-| ![Production Watchboard and price change](docs/screenshots/watchboard.png) | ![KLED sell review with a fresh Jupiter handoff](docs/screenshots/decision-kled.png) | ![UP’s refusal with the reason shown](docs/screenshots/decision-up.png) | ![Watch settings with a dated price baseline](docs/screenshots/alert-settings.png) |
+*December 12, 2026. Two separate Jupiter quotes, not a trade. The first swap could change the second price. Network fees excluded.*
 
-**Push verification:** Upstash QStash checks production every five minutes. An automatic 03:25 UTC run on Dec 11 delivered a controlled FARTCOIN alert to Windows with all Sounding tabs closed; the 03:30 run produced no duplicate. The alert included the observed move, latest price, and dated baseline. GitHub Actions remains available for manual checks.
+## Try it without a wallet
+
+1. Open [Watchboard](https://sounding-chi.vercel.app/#/watch) and choose **Load sample watches**. These are real tokens with live prices. Sounding saves the first available price as your baseline. On a phone, tap **← Watchlist** if a different token opens first.
+2. Select **KLED → Read the sounding**. Look at the reason beneath the token name. In the capture below, Sounding couldn’t verify whether the token restricted selling. You can leave it on watch without requesting a quote.
+3. To try the example, choose **Buying**, enter `100` USDC and press **Check entry & exit**. Already holding KLED? Choose **Selling**, enter `1000` KLED and press **Get exit quote**. Live prices and eligibility can change.
+
+| [KLED: a check was unavailable](https://sounding-chi.vercel.app/#/watch/1zJX5gRnjLgmTpq5sVwkq69mNDQkCemqoasyjaPW6jm/ticket) | [UP: reported reserves fell below the minimum](https://sounding-chi.vercel.app/#/watch/7Zhxshgt7Ft6pHFYMrHE1epWdWre7sJ1Af1GhEUnitas/ticket) |
+| --- | --- |
+| ![KLED Thin, honeypot check unavailable](docs/screenshots/kled-reading.png) | ![UP Refuse, reported reserves below minimum](docs/screenshots/up-reading.png) |
+
+[Data provided by CoinGecko](https://coingecko.com/en/api). These December 12 readings show how Sounding handles uncertainty. **Thin** flags a caution. **Refuse** blocks both quote paths. **Deep** means the available checks met Sounding’s criteria, not that the token is safe.
+
+## Let Sounding watch for you
+
+Open **Watch settings** to change the default ±5% price threshold. Changing the threshold keeps your baseline. **Reset baseline** replaces it with the latest available price. You can also track changes in a specific pool’s reserves, holder concentration or daily trading volume.
+
+Use the bell to **Turn on alerts** and allow browser notifications. Sounding checks every five minutes and can send Web Push with the tab closed. A move that reverses between checks can go unnoticed. No Sounding account required.
+
+<details>
+<summary>See the baseline and alert settings</summary>
+
+![KLED watch showing the saved baseline, timestamp and price threshold](docs/screenshots/kled-watch.png)
+
+[Data provided by CoinGecko](https://coingecko.com/en/api)
+
+</details>
+
+## How CoinGecko API is used
+
+CoinGecko resolves each token address and supplies the prices Sounding compares against your baseline. On the reading screen, CoinGecko’s onchain data shows price history, reported pool reserves, token checks and the share of total supply held by the top ten eligible accounts. Sounding excludes identified pool, burn and exchange accounts. Unlabeled accounts can remain, and one owner can control several accounts.
+
+## How Solana is used
+
+Sounding tracks Solana mainnet tokens by mint address, so two tokens with the same ticker stay separate. It reads indexed Solana pool and holder data. Pool reserves alone can’t tell you what you’d receive at your size.
+
+For a buy check, Sounding passes the exact token output of the first Jupiter quote into the return quote. For an eligible sale, **Check & open Jupiter** rechecks the quote before opening the pair. The link locks neither the price nor the amount. Sounding never connects to a wallet, signs a transaction or moves funds.
 
 ## Run locally
 
@@ -31,12 +61,6 @@ pnpm dev
 
 Vite serves the app and API middleware. Run `pnpm test`, `pnpm lint`, and `pnpm build` from `app/`. See [background push setup](docs/push-scheduler.md) for server configuration.
 
-## How CoinGecko API is used
+## Built for Long Tail
 
-CoinGecko resolves Solana mints and provides USD prices, market cap, onchain price history, pool reserves, Analyst top-holder records, and token checks. These data drive the alert rules and the decision reading. Missing data stays unknown. Pool reserves are not executable depth; holder addresses aren’t necessarily distinct owners. The illustrative landing example does not enter the live Watchboard.
-
-## How Solana is used
-
-Every watch is keyed by a Solana mainnet mint. Pool and holder evidence comes from indexed Solana mainnet data. Buying compares two independent Jupiter quotes (USDC → token → USDC), using the exact quoted output for the return leg. This is not a simulation of the first trade’s effect on liquidity. Selling supplies an amount-specific token-to-USDC quote; a permitted handoff opens the pair only, without binding size, slippage, or execution price. Sounding does not connect a wallet, sign, or move funds. A verdict is not a safety guarantee.
-
-Data by CoinGecko API.
+Caraxes Labs built Sounding for [CoinGecko × Superteam Long Tail, Consumer Apps](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data) in December 2026. We used the same Solana and Vite stack as Preflight. The Watchboard, background alerts, CoinGecko proxy, evidence screens and two-way quote checks are new work for this entry.

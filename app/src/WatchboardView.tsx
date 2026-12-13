@@ -114,6 +114,6 @@ export function WatchboardView(props: WatchboardViewProps) {
         </>}
       </section>
     </div>}
-    <footer className="ow-work-foot"><span>Data by CoinGecko API</span>{Number.isFinite(checked) && <span>Last checked <time dateTime={refreshState.lastCheckedAt ?? ''}>{clock.format(checked)} UTC</time></span>}</footer>
+    <footer className="ow-work-foot"><a href="https://coingecko.com/en/api" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>{Number.isFinite(checked) && <span>Last checked <time dateTime={refreshState.lastCheckedAt ?? ''}>{clock.format(checked)} UTC</time></span>}</footer>
   </main>
 }

@@ -69,6 +69,8 @@ describe('Watchboard & Rip navigation rendering', () => {
       />,
     )
     expect(html).toContain('No watches yet')
+    expect(html).toContain('href="https://coingecko.com/en/api"')
+    expect(html).toContain('Data provided by CoinGecko')
     expect(html).toContain('Load sample watches (ACT, UP, KLED)')
     expect(html).toContain('Solana mint address')
   })

@@ -300,6 +300,7 @@ export function SoundingDecisionView({
               <span>{stampReason}</span>
             </> : loading ? 'Checking token evidence…' : 'Token evidence unavailable'}
           </p>
+          <a className="sr-credit" href="https://coingecko.com/en/api" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
           <p className="sr-mint-meta">
             <span>Mint <code>{mint}</code></span>
             {marketLeg?.status === 'ready' && marketLeg.data.priceUsd !== null && (

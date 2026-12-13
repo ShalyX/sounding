@@ -97,6 +97,7 @@
 .sr-trade-review .ow-cta:disabled { background:#48567a; cursor:wait; }
 .sr-return + .sr-advisory { margin-top:8px; }
 .sr-return { overflow-wrap:anywhere; }
+.sr-credit, .ow-work-foot a { display:inline-block; color:#2346b5; font-size:14px; line-height:26px; text-underline-offset:3px; }
 .sr-cautions { overflow-wrap:anywhere; }
 .sr-cautions summary { cursor:pointer; font-weight:650; padding-block:10px; }
 .sr-return .sr-delta { border:0; padding:0; display:flex; gap:4px 12px; flex-wrap:wrap; justify-content:space-between; }
