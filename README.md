@@ -24,6 +24,29 @@ In one live KLED check, Jupiter quoted **8,017.77 KLED for 100 USDC**. Quoting t
 
 [Data provided by CoinGecko](https://coingecko.com/en/api). These December 12 readings show how Sounding handles uncertainty. **Thin** flags a caution. **Refuse** blocks both quote paths. **Deep** means the available checks met Sounding’s criteria, not that the token is safe.
 
+## How Sounding classifies tokens
+
+CoinGecko supplies the data. **Sounding sets the rules.** A price alert tells you when to look. The reading describes current conditions, not why the price moved or whether to buy.
+
+A single **Refuse** condition blocks both quote options. Otherwise, a caution or an unknown check gives **Thin**. With no warnings, the reading is **Deep**. If no screening evidence is usable, the app shows **Token evidence unavailable** instead of a rating and disables quotes. You can keep watching in every case.
+
+| Check | No warning | Thin | Refuse |
+|---|---|---|---|
+| Combined reserves in reported pools | ≥ $100,000 | $10,000 to below $100,000 | Below $10,000 or no pools |
+| Largest reported reserve | ≥ $50,000 | $5,000 to below $50,000 | Below $5,000 |
+| Top 10 non-pool accounts, share of total supply | Below 50% | 50% to below 80%, or incomplete coverage | ≥ 80% with complete coverage |
+| Oldest known pool among those returned | ≥ 24 hours | Under 24 hours or unknown | Age alone never blocks |
+| Mint and freeze authorities | Both disabled | Unknown | Either enabled |
+| Honeypot or transfer fee/hook risk | Neither detected | Unknown | Either flagged |
+
+These are conservative product choices, not validated safety boundaries. Reserves are not guaranteed trading depth. We exclude identified pools, burn addresses and exchange wallets, but an unlabeled account could still be a vault. Ten accounts need not mean ten different owners. Personal alert settings do not change these rules.
+
+### A token reading is not a quote
+
+**Buying** compares two independent Jupiter estimates. **Selling** checks your amount separately. Even a Deep token can fail a sell check. For example, adverse price impact above 1% triggers a caution and **10% or more** blocks the handoff. A sale worth over 1% of the largest reported reserve triggers a caution; **over 10%** blocks it. These boundaries differ at exactly 10%.
+
+A sell handoff also requires a valid route, a fresh quote (60 seconds by default) and a qualifying minimum return. Sounding rechecks before opening the pair on Jupiter. It never signs a transaction. [Read the policy](api/_lib/decisionPolicy.ts) or [try the examples](docs/judge-walkthrough.md#compare-two-token-readings).
+
 ## Let Sounding watch for you
 
 Open **Watch settings** to change the default ±5% price threshold. Changing the threshold keeps your baseline. **Reset baseline** replaces it with the latest available price. You can also track changes in a specific pool’s reserves, holder concentration or daily trading volume.

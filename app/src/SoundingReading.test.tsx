@@ -191,6 +191,8 @@ describe('SoundingReading and SoundingDecisionView', () => {
     expect(html).toContain('Token Sounding')
     expect(html).toMatch(flagged ? /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Refuse.*?Honeypot flagged/ : /<\/h3><p class="sr-verdict-stamp"[^>]*>.*?Thin/)
     expect(html).toContain(flagged ? 'Refuse' : 'Thin')
+    expect(html).toContain('<details class="sr-cautions"><summary>How is this determined?</summary>')
+    expect(html).toContain('https://github.com/ShalyX/sounding#how-sounding-classifies-tokens')
     if (flagged) expect(html).toContain('Jupiter handoff blocked')
     expect(html).not.toContain('aria-pressed="true"')
     expect(html).not.toContain('No Jupiter sell quote was provided')

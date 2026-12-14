@@ -1,6 +1,10 @@
 # Sounding — product UX reset
 
-**Review gate: current UI rejected; hold submission and feature expansion.** The Rip’s price/liquidity contrast is an available visual idea, not approval of the current landing or app composition. Keep tested data and watch logic; redesign the presentation and journey. Compare two materially distinct landing compositions before choosing a replacement. Do not use a chart plus an explanation drawer as the entire landing.
+### Reading disclosure (current; supersedes prototype verdict examples below)
+
+Keep the verdict and its reason first. Reuse the existing native caution disclosure below the stamp on shared and saved readings: **How is this determined?** stays closed until requested, wraps at phone widths and supports Enter/Space. Explain Sounding’s rules, not a CoinGecko rating. Link to the README for thresholds. No verdict means no disclosure. Never imply Deep guarantees liquidity or a fill. Test the disclosure without changing the selected trade side, requesting a quote or moving focus.
+
+**Historical review gate (superseded by Open Watch):** The Rip’s price/liquidity contrast is an available visual idea, not approval of the current landing or app composition. Keep tested data and watch logic; redesign the presentation and journey. Compare two materially distinct landing compositions before choosing a replacement. Do not use a chart plus an explanation drawer as the entire landing.
 
 | Surface | First job | Primary interaction | Disclose only when useful |
 | --- | --- | --- | --- |

@@ -510,14 +510,14 @@ export function evaluateDecisionPolicy(input: DecisionPolicyInput): DecisionPoli
     reasons.push({
       code: 'pool_age_unknown',
       severity: 'caution',
-      message: 'Primary pool age is unknown.',
+      message: 'Oldest reported pool age is unknown.',
       action: 'Verify pool creation age before trading larger size.',
     })
   } else if (poolAgeHours! < DEFAULT_DECISION_POLICY_FLOORS.deepMinPoolAgeHours) {
     reasons.push({
       code: 'new_pool_age',
       severity: 'caution',
-      message: `Primary pool age (${poolAgeHours!.toFixed(1)}h) is under the ${DEFAULT_DECISION_POLICY_FLOORS.deepMinPoolAgeHours}h Deep threshold.`,
+      message: `Oldest reported pool age (${poolAgeHours!.toFixed(1)}h) is under the ${DEFAULT_DECISION_POLICY_FLOORS.deepMinPoolAgeHours}h Deep threshold.`,
       action: 'Treat early-stage pools with extra caution and small test size.',
     })
   }

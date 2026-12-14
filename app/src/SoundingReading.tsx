@@ -301,6 +301,14 @@ export function SoundingDecisionView({
             </> : loading ? 'Checking token evidence…' : 'Token evidence unavailable'}
           </p>
           <a className="sr-credit" href="https://coingecko.com/en/api" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
+          {tokenDecision && <details className="sr-cautions">
+            <summary>How is this determined?</summary>
+            <p>Sounding checks pool reserves, pool age, holder concentration and token restrictions using CoinGecko data.</p>
+            <p><strong>Deep:</strong> No warnings found. This does not guarantee safety or a good price.</p>
+            <p><strong>Thin:</strong> A check raised a caution or could not be verified.</p>
+            <p><strong>Refuse:</strong> A blocking rule overrides other checks. You can keep watching, but both quote options are off.</p>
+            <a className="sr-credit" href="https://github.com/ShalyX/sounding#how-sounding-classifies-tokens" target="_blank" rel="noreferrer">See thresholds and sell checks ↗</a>
+          </details>}
           <p className="sr-mint-meta">
             <span>Mint <code>{mint}</code></span>
             {marketLeg?.status === 'ready' && marketLeg.data.priceUsd !== null && (
